@@ -75,15 +75,20 @@ def extracto_xlsx(puntos=PUNTOS, feriados=FERIADOS):
                  'Origen': [['Documento', 'Extracto'], ['Regla', 'No se edita']]})
 
 
-COLS_TOMAS = ['Tipo de ubicación', 'Etapa', 'N°', 'Toma', 'Clase', 'Obligatoria', 'Condición', 'Repetición']
+COLS_TOMAS = ['Tipo de ubicación', 'Etapa', 'N°', 'Toma', 'Clase', 'Archivo', 'Obligatoria', 'Condición', 'Repetición', 'Unidad', 'Nota']
+# Filas de la versión 2 real del 25-12-2026.
 TOMAS = [
-    ['Punto de cámara', 'E04', 1, 'Malla antes de tapar', 'Foto', 'Sí', None, None],
-    ['Punto de cámara', 'E04', 2, 'Instrumento con la lectura', 'Foto', 'Sí', None, None],
-    ['Punto de cámara', 'E04', 3, 'Lectura de resistencia (ohm)', 'Dato', 'Sí', None, None],
-    ['Punto de cámara', 'E00', 1, 'Orientación', 'Foto', 'Sí', None, 'Una por orientación (4)'],
-    ['Acceso web', 'E02', 1, 'Plataforma vista desde el recinto', 'Video', 'No', None, None],
-    ['Acceso web', 'E02', 2, 'Acta firmada', 'Documento', 'Sí', 'Si el recinto la firma en la visita', None],
+    ['Punto de cámara', 'E00', 7, 'Daños preexistentes', 'Foto', 'Foto', 'No', None, 'Una', None, 'Solo si hay daños'],
+    ['Punto de cámara', 'E04', 1, 'Malla antes de tapar', 'Foto', 'Foto', 'Sí', None, 'Una', None, None],
+    ['Punto de cámara', 'E04', 2, 'Instrumento con la lectura', 'Foto', 'Medición de puesta a tierra', 'Sí', None, 'Una', None, None],
+    ['Punto de cámara', 'E04', 3, 'Resistencia de puesta a tierra', 'Dato', None, 'Sí', None, 'Una', 'ohm', 'Debe ser menor que 5 ohm'],
+    ['Punto de cámara', 'E00', 1, 'Orientación norte', 'Foto', 'Foto', 'Sí', None, 'Una', None, None],
+    ['Acceso web', 'E02', 1, 'Plataforma vista desde el recinto', 'Foto', 'Foto', 'Sí', None, 'Una', None, 'Captura de pantalla'],
+    ['Acceso web', 'E02', 2, 'Acta de habilitación', 'Documento', 'Acta', 'Sí', None, 'Una', None, None],
+    ['Acceso web', 'E01', 1, 'Habilitación del acceso', 'Foto', 'Foto', 'Sí', 'Con cámara térmica', 'Una por equipo', None, None],
 ]
+ARCHIVO = ['Foto', 'Video', 'Protocolo (PDF)', 'Medición OTDR', 'Medición de puesta a tierra', 'Certificado', 'Guía de despacho', 'Acta',
+           'Autorización de trabajo en ruta', 'Plano as-built']
 
 
 def listas_xlsx(hecho=None, ejecuto=None, tomas=TOMAS):
@@ -100,7 +105,7 @@ def listas_xlsx(hecho=None, ejecuto=None, tomas=TOMAS):
     return xlsx({'Hecho': [['Tipo de ubicación', 'Frente', 'Etapa', 'Nombre', 'Protocolo (tomas guiadas mínimas)', 'Orden']] + hecho,
                  **({'Tomas': [COLS_TOMAS] + tomas} if tomas is not None else {}),
                  'Ejecutó': [['Valor', 'Requiere nombre']] + ejecuto,
-                 'Archivo': [['Valor'], ['Foto'], ['Video'], ['Medición OTDR']],
+                 'Archivo': [['Valor']] + [[x] for x in ARCHIVO],
                  'Origen': [['Documento', 'Listas']]})
 
 
@@ -165,18 +170,30 @@ class Listas(unittest.TestCase):
                          [('Acceso web', 'CPD', 'E01'), ('Acceso web', 'CPD', 'E02'), ('CPD principal', 'CPD', 'E00'),
                       ('Punto de cámara', 'R160', 'E00'), ('Punto de cámara', 'R160', 'E04')])
         self.assertEqual(r['ejecuto'][-1], {'valor': 'Otro', 'requiere_nombre': True})
-        self.assertEqual(r['archivo'], ['Foto', 'Video', 'Medición OTDR'])
+        self.assertEqual(r['archivo'], ARCHIVO)
 
     def test_tomas_de_la_hoja(self):
         r = entrada.listas(listas_xlsx(), FRENTES, self.TIPOS)
         e04 = next(h for h in r['hecho'] if h['tipo'] == 'Punto de cámara' and h['etapa'] == 'E04')
-        self.assertEqual([(t['numero'], t['clase'], t['obligatoria']) for t in e04['tomas']], [(1, 'foto', True), (2, 'foto', True), (3, 'dato', True)])
+        self.assertEqual([(t['numero'], t['clase'], t['archivo'], t['unidad']) for t in e04['tomas']],
+                         [(1, 'foto', 'Foto', None), (2, 'foto', 'Medición de puesta a tierra', None), (3, 'dato', None, 'ohm')])
+        self.assertEqual(e04['tomas'][2]['nota'], 'Debe ser menor que 5 ohm')
         e00 = next(h for h in r['hecho'] if h['tipo'] == 'Punto de cámara' and h['etapa'] == 'E00')
-        self.assertEqual(e00['tomas'][0]['repeticion'], 'Una por orientación (4)')
-        web = next(h for h in r['hecho'] if h['tipo'] == 'Acceso web' and h['etapa'] == 'E02')
-        self.assertEqual([(t['clase'], t['condicion']) for t in web['tomas']], [('video', None), ('documento', 'Si el recinto la firma en la visita')])
-        # Etapas sin tomas: se publican igual, con aviso.
+        self.assertEqual([(t['numero'], t['obligatoria']) for t in e00['tomas']], [(1, True), (7, False)])     # N° da el orden
+        web = next(h for h in r['hecho'] if h['tipo'] == 'Acceso web' and h['etapa'] == 'E01')['tomas'][0]
+        self.assertEqual((web['regla'], web['repeticion'], web['varias']), ({'campo': 'camaras', 'contiene': '1 térmica'}, 'Una por equipo', True))
+        self.assertFalse(e04['tomas'][0]['varias'])
+        fila = ['Punto de cámara', 'E04', 9, 'Banco de baterías', 'Foto', 'Foto', 'Sí', None, 'Una por banco', None, None]   # de la v2 real
+        t = next(h for h in entrada.listas(listas_xlsx(tomas=TOMAS + [fila]), FRENTES, self.TIPOS)['hecho'] if h['etapa'] == 'E04' and h['tipo'] == 'Punto de cámara')['tomas'][-1]
+        self.assertEqual((t['repeticion'], t['varias']), ('Una por banco', True))
         self.assertTrue(any('sin tomas' in a and 'CPD principal E00' in a for a in r['avisos']), r['avisos'])
+
+    def test_condicion_desconocida_se_publica_con_aviso(self):
+        fila = ['Punto de cámara', 'E04', 9, 'Otra', 'Foto', 'Foto', 'No', 'Si llueve', 'Una', None, None]
+        r = entrada.listas(listas_xlsx(tomas=TOMAS + [fila]), FRENTES, self.TIPOS)
+        t = next(h for h in r['hecho'] if h['etapa'] == 'E04' and h['tipo'] == 'Punto de cámara')['tomas'][-1]
+        self.assertEqual((t['condicion'], t['regla']), ('Si llueve', None))
+        self.assertTrue(any('Si llueve' in a for a in r['avisos']))
 
     def test_sin_hoja_tomas_avisa_y_no_deduce(self):
         r = entrada.listas(listas_xlsx(tomas=None), FRENTES, self.TIPOS)
@@ -184,12 +201,19 @@ class Listas(unittest.TestCase):
         self.assertTrue(any('«Tomas»' in a for a in r['avisos']))
 
     def test_errores_de_tomas(self):
-        for fila, texto in ((['Punto de cámara', 'E09', 1, 'X', 'Foto', 'Sí', None, None], 'Hecho'),     # etapa que no está en «Hecho»
-                            (['Punto de cámara', 'E04', 1, 'Otra', 'Foto', 'No', None, None], 'repetida'),
-                            (['Punto de cámara', 'E04', 0, 'X', 'Foto', 'No', None, None], 'N°'),
-                            (['Punto de cámara', 'E04', 9, 'X', 'Audio', 'No', None, None], 'Clase'),
-                            (['Punto de cámara', 'E04', 9, 'X', 'Foto', 'Quizás', None, None], 'Obligatoria')):
-            with self.assertRaisesRegex(entrada.EntradaError, texto):
+        P = ['Punto de cámara', 'E04']
+        for fila, texto in ((['Punto de cámara', 'E09', 1, 'X', 'Foto', 'Foto', 'Sí', None, 'Una', None, None], 'Hecho'),
+                            (P + [1, 'Otra', 'Foto', 'Foto', 'No', None, 'Una', None, None], 'repetida'),
+                            (P + [0, 'X', 'Foto', 'Foto', 'No', None, 'Una', None, None], 'N°'),
+                            (P + [9, 'X', 'Audio', 'Foto', 'No', None, 'Una', None, None], 'Clase'),
+                            (P + [9, 'X', 'Foto', 'Foto', 'Quizás', None, 'Una', None, None], 'Obligatoria'),
+                            (P + [9, 'X', 'Foto', 'Fotografía', 'No', None, 'Una', None, None], 'Archivo'),        # no está en «Archivo»
+                            (P + [9, 'X', 'Dato', 'Foto', 'No', None, 'Una', 'm', None], 'no lleva'),
+                            (P + [9, 'X', 'Dato', None, 'No', None, 'Una', None, None], 'Unidad'),
+                            (P + [9, 'X', 'Dato', None, 'No', None, 'Una', 'kg', None], 'Unidad'),
+                            (P + [9, 'X', 'Foto', 'Foto', 'No', None, 'Una', 'm', None], 'solo en los datos'),
+                            (P + [9, 'X', 'Foto', 'Foto', 'No', None, 'Dos', None, None], 'Repetición')):
+            with self.assertRaisesRegex(entrada.EntradaError, texto, msg=fila):
                 entrada.listas(listas_xlsx(tomas=TOMAS + [fila]), FRENTES, self.TIPOS)
 
     def test_el_tipo_debe_existir_en_puntos(self):

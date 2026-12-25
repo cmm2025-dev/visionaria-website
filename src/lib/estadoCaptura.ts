@@ -26,10 +26,19 @@ export interface TomaEstado {
   numero: number;
   toma: string;
   clase: 'foto' | 'video' | 'documento' | 'dato';
+  /** A value of the «Archivo» sheet; null for a «dato». */
+  archivo?: string | null;
   obligatoria: boolean;
   condicion: string | null;
+  /** The condition as the app can check it against the location («Con cámara térmica»: camaras contains «1 térmica»). */
+  regla?: ReglaToma | null;
   repeticion: string | null;
+  /** «Una por equipo / vía / lector»: several captures in the same shot. */
+  varias?: boolean;
+  unidad?: string | null;
+  nota?: string | null;
 }
+export interface ReglaToma { campo: 'camaras'; contiene: string }
 export interface HechoEstado { tipo: string; zona: string; etapa: string; nombre: string; protocolo: string | null; orden: number; tomas?: TomaEstado[] }
 export interface EjecutoEstado { valor: string; requiere_nombre: boolean }
 export interface ListasEstado { hecho: HechoEstado[]; ejecuto: EjecutoEstado[]; archivo: string[] }
@@ -58,9 +67,14 @@ export interface TomaApp {
   codigo: string;
   label: string;
   tipo?: 'foto' | 'video' | 'documento' | 'dato';
+  archivo?: string;
   obligatoria?: boolean;
   condicion?: string;
+  regla?: ReglaToma;
   repeticion?: string;
+  varias?: boolean;
+  unidad?: string;
+  nota?: string;
 }
 export interface EtapaApp { codigo: string; label: string; tomas: TomaApp[] }
 
@@ -77,9 +91,14 @@ export function tomasApp(h: HechoEstado): TomaApp[] {
     codigo: String(t.numero),
     label: t.toma,
     tipo: t.clase,
+    ...(t.archivo ? { archivo: t.archivo } : {}),
     ...(t.obligatoria ? { obligatoria: true } : {}),
     ...(t.condicion ? { condicion: t.condicion } : {}),
+    ...(t.regla ? { regla: t.regla } : {}),
     ...(t.repeticion ? { repeticion: t.repeticion } : {}),
+    ...(t.varias ? { varias: true } : {}),
+    ...(t.unidad ? { unidad: t.unidad } : {}),
+    ...(t.nota ? { nota: t.nota } : {}),
   }));
 }
 

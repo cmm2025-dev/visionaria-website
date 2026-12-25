@@ -8,8 +8,11 @@ uno o trae un error, no se publica nada nuevo (sigue valiendo lo último bueno) 
 - Extracto del registro maestro (`CAR-01-RG-001_Extracto_app_<AAAA-MM-DD>.xlsx`): hojas «Puntos» y «Feriados».
 - Listas del parte diario (`CAR-04-LS-001_Listas_parte_diario_<AAAA-MM-DD>.xlsx`): hojas «Hecho», «Tomas», «Ejecutó» y
   «Archivo». «Tipo de ubicación» usa los valores de «Tipo» de «Puntos»: es la llave de las etapas de cada ubicación.
-  «Tomas» (desde la versión 2) trae una fila por toma guiada de cada etapa: N°, Toma, Clase (Foto, Video, Documento o
-  Dato), Obligatoria, Condición y Repetición. Las tomas se leen de ahí y nunca se deducen del texto de «Protocolo».
+  «Tomas» (desde la versión 2) trae una fila por toma guiada de cada etapa: N° (orden), Toma, Clase (Foto, Video,
+  Documento o Dato), Archivo (de la hoja «Archivo»; vacío en los datos), Obligatoria, Condición (vacía = siempre; «Con
+  cámara térmica» = solo si «Cámaras (EETT)» del punto dice «1 térmica»), Repetición («Una», o «Una por …» —equipo,
+  vía, lector, banco—, que admite varias capturas), Unidad (solo en los datos: ohm, m, unidades o texto) y Nota (se muestra). Las
+  tomas se leen de ahí y nunca se deducen del texto de «Protocolo», que queda como descripción.
 
 Encabezados en la fila 1, datos desde la 2. Los .xlsx se leen con la biblioteca estándar (son XML comprimido): no se
 escribe nada en ellos.
@@ -204,15 +207,26 @@ def _si_no(v, fila):
 
 
 CLASES = {'foto': 'foto', 'video': 'video', 'documento': 'documento', 'dato': 'dato'}
+# «Una», o «Una por <algo>» (equipo, vía, lector, banco…), que admite varias capturas en la misma toma.
+REPETICION = re.compile(r'^una(?:\s+por\s+(\S.{0,40}))?$', re.I)
+UNIDADES = {'ohm': 'ohm', 'm': 'm', 'unidades': 'unidades', 'texto': 'texto'}
+# Condiciones que la app evalúa sola contra el punto del extracto; cualquier otra se muestra y la persona decide.
+CONDICIONES = {'con camara termica': {'campo': 'camaras', 'contiene': '1 térmica'}}
 
 
-def _tomas(hojas, hecho):
-    """{(tipo, etapa): [toma, …]} de la hoja «Tomas»; None si la versión de las listas no la trae."""
+def _clave(t):
+    import unicodedata
+    return ''.join(c for c in unicodedata.normalize('NFD', str(t or '')) if unicodedata.category(c) != 'Mn').lower().strip()
+
+
+def _tomas(hojas, hecho, archivos):
+    """({(tipo, etapa): [toma, …]}, avisos) de la hoja «Tomas»; (None, []) si la versión de las listas no la trae."""
     if 'Tomas' not in hojas:
-        return None
+        return None, []
     etapas = {(h['tipo'], h['etapa']) for h in hecho}
-    out, vistos = {}, set()
-    for f in tabla(hojas, 'Tomas', ['Tipo de ubicación', 'Etapa', 'N°', 'Toma', 'Clase', 'Obligatoria', 'Condición', 'Repetición']):
+    out, vistos, avisos = {}, set(), []
+    for f in tabla(hojas, 'Tomas', ['Tipo de ubicación', 'Etapa', 'N°', 'Toma', 'Clase', 'Archivo', 'Obligatoria', 'Condición',
+                                    'Repetición', 'Unidad', 'Nota']):
         n = f['_fila']
         tipo, etapa, toma = _texto(f['Tipo de ubicación']), _texto(f['Etapa']), _texto(f['Toma'])
         if (tipo, etapa) not in etapas:
@@ -228,13 +242,34 @@ def _tomas(hojas, hecho):
         clase = CLASES.get((_texto(f['Clase']) or '').lower())
         if not clase:
             raise EntradaError('Tomas, fila %d: «Clase» debe ser Foto, Video, Documento o Dato.' % n)
+        archivo, unidad = _texto(f['Archivo']), _texto(f['Unidad'])
+        if clase == 'dato':
+            if archivo:
+                raise EntradaError('Tomas, fila %d: un dato no lleva «Archivo».' % n)
+            unidad = UNIDADES.get((unidad or '').lower())
+            if not unidad:
+                raise EntradaError('Tomas, fila %d: un dato necesita «Unidad» (ohm, m, unidades o texto).' % n)
+        else:
+            if archivo not in archivos:
+                raise EntradaError('Tomas, fila %d: «Archivo» debe ser un valor de la hoja «Archivo» (%r no está).' % (n, archivo))
+            if unidad:
+                raise EntradaError('Tomas, fila %d: «Unidad» va solo en los datos.' % n)
         t = (_texto(f['Obligatoria']) or '').lower()
-        if t not in ('sí', 'si', 'no', ''):
+        if t not in ('sí', 'si', 'no'):
             raise EntradaError('Tomas, fila %d: «Obligatoria» debe ser Sí o No.' % n)
+        m = REPETICION.match(_texto(f['Repetición']) or 'Una')
+        if not m:
+            raise EntradaError('Tomas, fila %d: «Repetición» debe ser «Una» o «Una por …» (equipo, vía, lector…).' % n)
+        repeticion = 'Una por %s' % m.group(1).strip() if m.group(1) else 'Una'
+        condicion = _texto(f['Condición'])
+        regla = CONDICIONES.get(_clave(condicion)) if condicion else None
+        if condicion and not regla:
+            avisos.append('Tomas, fila %d: la condición «%s» no la evalúa la app; la muestra y la persona decide.' % (n, condicion))
         out.setdefault((tipo, etapa), []).append({
-            'numero': numero, 'toma': toma, 'clase': clase, 'obligatoria': t in ('sí', 'si'),
-            'condicion': _texto(f['Condición']), 'repeticion': _texto(f['Repetición'])})
-    return {k: sorted(v, key=lambda x: x['numero']) for k, v in out.items()}
+            'numero': numero, 'toma': toma, 'clase': clase, 'archivo': archivo, 'obligatoria': t in ('sí', 'si'),
+            'condicion': condicion, 'regla': regla, 'repeticion': repeticion, 'varias': repeticion != 'Una',
+            'unidad': unidad, 'nota': _texto(f['Nota'])})
+    return {k: sorted(v, key=lambda x: x['numero']) for k, v in out.items()}, avisos
 
 
 def listas(datos, frentes, tipos=None):
@@ -267,7 +302,7 @@ def listas(datos, frentes, tipos=None):
     archivo = [_texto(f['Valor']) for f in tabla(hojas, 'Archivo', ['Valor']) if _texto(f['Valor'])]
     if not hecho or not ejecuto:
         raise EntradaError('Las hojas «Hecho» y «Ejecutó» no pueden estar vacías.')
-    tomas, avisos = _tomas(hojas, hecho), []
+    tomas, avisos = _tomas(hojas, hecho, archivo)
     if tomas is None:
         avisos.append('Esta versión no trae la hoja «Tomas»: la app muestra una sola toma «Fotos de la etapa» por etapa.')
     else:

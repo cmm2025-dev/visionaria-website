@@ -1,5 +1,5 @@
 {
- "nota": "Copia incluida en la app de lo que el servicio publica en Nucleo/Estado (catalogo.json y listas.json), hecha con CAR-01-RG-001_Extracto_app_2026-12-25 y CAR-04-LS-001_Listas_parte_diario_2026-12-25. Solo se usa si no se puede leer Nucleo/Estado.",
+ "nota": "Copia incluida en la app de lo que el servicio publica en Nucleo/Estado (catalogo.json y listas.json), hecha con CAR-01-RG-001_Extracto_app_2026-12-25 y la versión 2 de CAR-04-LS-001_Listas_parte_diario_2026-12-25 (leída con parte/entrada.py desde el archivo original). Solo se usa si no se puede leer Nucleo/Estado.",
  "puntos": [
   {
    "codigo": "R160-01",
@@ -527,7 +527,22 @@
    "etapa": "E01",
    "nombre": "Habilitación del acceso web",
    "protocolo": "Captura de la habilitación (sin contraseñas)",
-   "orden": 1
+   "orden": 1,
+   "tomas": [
+    {
+     "numero": 1,
+     "toma": "Habilitación del acceso",
+     "clase": "foto",
+     "archivo": "Foto",
+     "obligatoria": true,
+     "condicion": null,
+     "regla": null,
+     "repeticion": "Una",
+     "varias": false,
+     "unidad": null,
+     "nota": "Captura de pantalla, sin contraseñas ni credenciales"
+    }
+   ]
   },
   {
    "tipo": "Acceso web",
@@ -535,7 +550,35 @@
    "etapa": "E02",
    "nombre": "Prueba de acceso y acta",
    "protocolo": "Captura o video de la plataforma vista desde el recinto; acta firmada",
-   "orden": 2
+   "orden": 2,
+   "tomas": [
+    {
+     "numero": 1,
+     "toma": "Plataforma vista desde el recinto",
+     "clase": "foto",
+     "archivo": "Foto",
+     "obligatoria": true,
+     "condicion": null,
+     "regla": null,
+     "repeticion": "Una",
+     "varias": false,
+     "unidad": null,
+     "nota": "Captura de pantalla"
+    },
+    {
+     "numero": 2,
+     "toma": "Acta de habilitación",
+     "clase": "documento",
+     "archivo": "Acta",
+     "obligatoria": true,
+     "condicion": null,
+     "regla": null,
+     "repeticion": "Una",
+     "varias": false,
+     "unidad": null,
+     "nota": null
+    }
+   ]
   },
   {
    "tipo": "CENCO",
@@ -543,7 +586,35 @@
    "etapa": "E00",
    "nombre": "Condición inicial",
    "protocolo": "Condición inicial y acta de disponibilidad del recinto",
-   "orden": 1
+   "orden": 1,
+   "tomas": [
+    {
+     "numero": 1,
+     "toma": "Condición inicial del recinto",
+     "clase": "foto",
+     "archivo": "Foto",
+     "obligatoria": true,
+     "condicion": null,
+     "regla": null,
+     "repeticion": "Una",
+     "varias": false,
+     "unidad": null,
+     "nota": null
+    },
+    {
+     "numero": 2,
+     "toma": "Acta de disponibilidad",
+     "clase": "documento",
+     "archivo": "Acta",
+     "obligatoria": true,
+     "condicion": null,
+     "regla": null,
+     "repeticion": "Una",
+     "varias": false,
+     "unidad": null,
+     "nota": null
+    }
+   ]
   },
   {
    "tipo": "CENCO",
@@ -551,7 +622,35 @@
    "etapa": "E01",
    "nombre": "Habilitación",
    "protocolo": "Obra civil, resistencia al fuego, climatización y eléctrica (en los CPD)",
-   "orden": 2
+   "orden": 2,
+   "tomas": [
+    {
+     "numero": 1,
+     "toma": "Habilitación del puesto",
+     "clase": "foto",
+     "archivo": "Foto",
+     "obligatoria": true,
+     "condicion": null,
+     "regla": null,
+     "repeticion": "Una",
+     "varias": false,
+     "unidad": null,
+     "nota": null
+    },
+    {
+     "numero": 2,
+     "toma": "Instalación eléctrica",
+     "clase": "foto",
+     "archivo": "Foto",
+     "obligatoria": true,
+     "condicion": null,
+     "regla": null,
+     "repeticion": "Una",
+     "varias": false,
+     "unidad": null,
+     "nota": null
+    }
+   ]
   },
   {
    "tipo": "CENCO",
@@ -559,7 +658,35 @@
    "etapa": "E02",
    "nombre": "Montaje",
    "protocolo": "Racks, servidores, almacenamiento, conmutación y pantallas, con número de serie",
-   "orden": 3
+   "orden": 3,
+   "tomas": [
+    {
+     "numero": 1,
+     "toma": "Estaciones y pantallas",
+     "clase": "foto",
+     "archivo": "Foto",
+     "obligatoria": true,
+     "condicion": null,
+     "regla": null,
+     "repeticion": "Una",
+     "varias": false,
+     "unidad": null,
+     "nota": null
+    },
+    {
+     "numero": 2,
+     "toma": "Número de serie",
+     "clase": "foto",
+     "archivo": "Foto",
+     "obligatoria": true,
+     "condicion": null,
+     "regla": null,
+     "repeticion": "Una por equipo",
+     "varias": true,
+     "unidad": null,
+     "nota": null
+    }
+   ]
   },
   {
    "tipo": "CENCO",
@@ -567,7 +694,35 @@
    "etapa": "E03",
    "nombre": "Configuración y pruebas de conmutación",
    "protocolo": "Configuración y pruebas de conmutación",
-   "orden": 4
+   "orden": 4,
+   "tomas": [
+    {
+     "numero": 1,
+     "toma": "Configuración",
+     "clase": "foto",
+     "archivo": "Foto",
+     "obligatoria": true,
+     "condicion": null,
+     "regla": null,
+     "repeticion": "Una",
+     "varias": false,
+     "unidad": null,
+     "nota": "Captura de pantalla, sin contraseñas"
+    },
+    {
+     "numero": 2,
+     "toma": "Pruebas de conmutación",
+     "clase": "documento",
+     "archivo": "Protocolo (PDF)",
+     "obligatoria": true,
+     "condicion": null,
+     "regla": null,
+     "repeticion": "Una",
+     "varias": false,
+     "unidad": null,
+     "nota": null
+    }
+   ]
   },
   {
    "tipo": "CENCO",
@@ -575,7 +730,22 @@
    "etapa": "E04",
    "nombre": "Capacitación",
    "protocolo": "Lista de asistencia",
-   "orden": 5
+   "orden": 5,
+   "tomas": [
+    {
+     "numero": 1,
+     "toma": "Lista de asistencia",
+     "clase": "documento",
+     "archivo": "Acta",
+     "obligatoria": true,
+     "condicion": null,
+     "regla": null,
+     "repeticion": "Una",
+     "varias": false,
+     "unidad": null,
+     "nota": null
+    }
+   ]
   },
   {
    "tipo": "CPD principal",
@@ -583,7 +753,35 @@
    "etapa": "E00",
    "nombre": "Condición inicial",
    "protocolo": "Condición inicial y acta de disponibilidad del recinto",
-   "orden": 1
+   "orden": 1,
+   "tomas": [
+    {
+     "numero": 1,
+     "toma": "Condición inicial del recinto",
+     "clase": "foto",
+     "archivo": "Foto",
+     "obligatoria": true,
+     "condicion": null,
+     "regla": null,
+     "repeticion": "Una",
+     "varias": false,
+     "unidad": null,
+     "nota": null
+    },
+    {
+     "numero": 2,
+     "toma": "Acta de disponibilidad",
+     "clase": "documento",
+     "archivo": "Acta",
+     "obligatoria": true,
+     "condicion": null,
+     "regla": null,
+     "repeticion": "Una",
+     "varias": false,
+     "unidad": null,
+     "nota": null
+    }
+   ]
   },
   {
    "tipo": "CPD principal",
@@ -591,7 +789,61 @@
    "etapa": "E01",
    "nombre": "Habilitación",
    "protocolo": "Obra civil, resistencia al fuego, climatización y eléctrica (en los CPD)",
-   "orden": 2
+   "orden": 2,
+   "tomas": [
+    {
+     "numero": 1,
+     "toma": "Obra civil",
+     "clase": "foto",
+     "archivo": "Foto",
+     "obligatoria": true,
+     "condicion": null,
+     "regla": null,
+     "repeticion": "Una",
+     "varias": false,
+     "unidad": null,
+     "nota": null
+    },
+    {
+     "numero": 2,
+     "toma": "Resistencia al fuego",
+     "clase": "foto",
+     "archivo": "Foto",
+     "obligatoria": true,
+     "condicion": null,
+     "regla": null,
+     "repeticion": "Una",
+     "varias": false,
+     "unidad": null,
+     "nota": null
+    },
+    {
+     "numero": 3,
+     "toma": "Climatización",
+     "clase": "foto",
+     "archivo": "Foto",
+     "obligatoria": true,
+     "condicion": null,
+     "regla": null,
+     "repeticion": "Una",
+     "varias": false,
+     "unidad": null,
+     "nota": null
+    },
+    {
+     "numero": 4,
+     "toma": "Instalación eléctrica",
+     "clase": "foto",
+     "archivo": "Foto",
+     "obligatoria": true,
+     "condicion": null,
+     "regla": null,
+     "repeticion": "Una",
+     "varias": false,
+     "unidad": null,
+     "nota": null
+    }
+   ]
   },
   {
    "tipo": "CPD principal",
@@ -599,7 +851,74 @@
    "etapa": "E02",
    "nombre": "Montaje",
    "protocolo": "Racks, servidores, almacenamiento, conmutación y pantallas, con número de serie",
-   "orden": 3
+   "orden": 3,
+   "tomas": [
+    {
+     "numero": 1,
+     "toma": "Racks",
+     "clase": "foto",
+     "archivo": "Foto",
+     "obligatoria": true,
+     "condicion": null,
+     "regla": null,
+     "repeticion": "Una",
+     "varias": false,
+     "unidad": null,
+     "nota": null
+    },
+    {
+     "numero": 2,
+     "toma": "Servidores y almacenamiento",
+     "clase": "foto",
+     "archivo": "Foto",
+     "obligatoria": true,
+     "condicion": null,
+     "regla": null,
+     "repeticion": "Una",
+     "varias": false,
+     "unidad": null,
+     "nota": null
+    },
+    {
+     "numero": 3,
+     "toma": "Conmutación",
+     "clase": "foto",
+     "archivo": "Foto",
+     "obligatoria": true,
+     "condicion": null,
+     "regla": null,
+     "repeticion": "Una",
+     "varias": false,
+     "unidad": null,
+     "nota": null
+    },
+    {
+     "numero": 4,
+     "toma": "Pantallas",
+     "clase": "foto",
+     "archivo": "Foto",
+     "obligatoria": true,
+     "condicion": null,
+     "regla": null,
+     "repeticion": "Una",
+     "varias": false,
+     "unidad": null,
+     "nota": null
+    },
+    {
+     "numero": 5,
+     "toma": "Número de serie",
+     "clase": "foto",
+     "archivo": "Foto",
+     "obligatoria": true,
+     "condicion": null,
+     "regla": null,
+     "repeticion": "Una por equipo",
+     "varias": true,
+     "unidad": null,
+     "nota": null
+    }
+   ]
   },
   {
    "tipo": "CPD principal",
@@ -607,7 +926,35 @@
    "etapa": "E03",
    "nombre": "Configuración y pruebas de conmutación",
    "protocolo": "Configuración y pruebas de conmutación",
-   "orden": 4
+   "orden": 4,
+   "tomas": [
+    {
+     "numero": 1,
+     "toma": "Configuración",
+     "clase": "foto",
+     "archivo": "Foto",
+     "obligatoria": true,
+     "condicion": null,
+     "regla": null,
+     "repeticion": "Una",
+     "varias": false,
+     "unidad": null,
+     "nota": "Captura de pantalla, sin contraseñas"
+    },
+    {
+     "numero": 2,
+     "toma": "Pruebas de conmutación",
+     "clase": "documento",
+     "archivo": "Protocolo (PDF)",
+     "obligatoria": true,
+     "condicion": null,
+     "regla": null,
+     "repeticion": "Una",
+     "varias": false,
+     "unidad": null,
+     "nota": null
+    }
+   ]
   },
   {
    "tipo": "CPD principal",
@@ -615,7 +962,22 @@
    "etapa": "E04",
    "nombre": "Capacitación",
    "protocolo": "Lista de asistencia",
-   "orden": 5
+   "orden": 5,
+   "tomas": [
+    {
+     "numero": 1,
+     "toma": "Lista de asistencia",
+     "clase": "documento",
+     "archivo": "Acta",
+     "obligatoria": true,
+     "condicion": null,
+     "regla": null,
+     "repeticion": "Una",
+     "varias": false,
+     "unidad": null,
+     "nota": null
+    }
+   ]
   },
   {
    "tipo": "CPD secundario",
@@ -623,7 +985,35 @@
    "etapa": "E00",
    "nombre": "Condición inicial",
    "protocolo": "Condición inicial y acta de disponibilidad del recinto",
-   "orden": 1
+   "orden": 1,
+   "tomas": [
+    {
+     "numero": 1,
+     "toma": "Condición inicial del recinto",
+     "clase": "foto",
+     "archivo": "Foto",
+     "obligatoria": true,
+     "condicion": null,
+     "regla": null,
+     "repeticion": "Una",
+     "varias": false,
+     "unidad": null,
+     "nota": null
+    },
+    {
+     "numero": 2,
+     "toma": "Acta de disponibilidad",
+     "clase": "documento",
+     "archivo": "Acta",
+     "obligatoria": true,
+     "condicion": null,
+     "regla": null,
+     "repeticion": "Una",
+     "varias": false,
+     "unidad": null,
+     "nota": null
+    }
+   ]
   },
   {
    "tipo": "CPD secundario",
@@ -631,7 +1021,61 @@
    "etapa": "E01",
    "nombre": "Habilitación",
    "protocolo": "Obra civil, resistencia al fuego, climatización y eléctrica (en los CPD)",
-   "orden": 2
+   "orden": 2,
+   "tomas": [
+    {
+     "numero": 1,
+     "toma": "Obra civil",
+     "clase": "foto",
+     "archivo": "Foto",
+     "obligatoria": true,
+     "condicion": null,
+     "regla": null,
+     "repeticion": "Una",
+     "varias": false,
+     "unidad": null,
+     "nota": null
+    },
+    {
+     "numero": 2,
+     "toma": "Resistencia al fuego",
+     "clase": "foto",
+     "archivo": "Foto",
+     "obligatoria": true,
+     "condicion": null,
+     "regla": null,
+     "repeticion": "Una",
+     "varias": false,
+     "unidad": null,
+     "nota": null
+    },
+    {
+     "numero": 3,
+     "toma": "Climatización",
+     "clase": "foto",
+     "archivo": "Foto",
+     "obligatoria": true,
+     "condicion": null,
+     "regla": null,
+     "repeticion": "Una",
+     "varias": false,
+     "unidad": null,
+     "nota": null
+    },
+    {
+     "numero": 4,
+     "toma": "Instalación eléctrica",
+     "clase": "foto",
+     "archivo": "Foto",
+     "obligatoria": true,
+     "condicion": null,
+     "regla": null,
+     "repeticion": "Una",
+     "varias": false,
+     "unidad": null,
+     "nota": null
+    }
+   ]
   },
   {
    "tipo": "CPD secundario",
@@ -639,7 +1083,74 @@
    "etapa": "E02",
    "nombre": "Montaje",
    "protocolo": "Racks, servidores, almacenamiento, conmutación y pantallas, con número de serie",
-   "orden": 3
+   "orden": 3,
+   "tomas": [
+    {
+     "numero": 1,
+     "toma": "Racks",
+     "clase": "foto",
+     "archivo": "Foto",
+     "obligatoria": true,
+     "condicion": null,
+     "regla": null,
+     "repeticion": "Una",
+     "varias": false,
+     "unidad": null,
+     "nota": null
+    },
+    {
+     "numero": 2,
+     "toma": "Servidores y almacenamiento",
+     "clase": "foto",
+     "archivo": "Foto",
+     "obligatoria": true,
+     "condicion": null,
+     "regla": null,
+     "repeticion": "Una",
+     "varias": false,
+     "unidad": null,
+     "nota": null
+    },
+    {
+     "numero": 3,
+     "toma": "Conmutación",
+     "clase": "foto",
+     "archivo": "Foto",
+     "obligatoria": true,
+     "condicion": null,
+     "regla": null,
+     "repeticion": "Una",
+     "varias": false,
+     "unidad": null,
+     "nota": null
+    },
+    {
+     "numero": 4,
+     "toma": "Pantallas",
+     "clase": "foto",
+     "archivo": "Foto",
+     "obligatoria": true,
+     "condicion": null,
+     "regla": null,
+     "repeticion": "Una",
+     "varias": false,
+     "unidad": null,
+     "nota": null
+    },
+    {
+     "numero": 5,
+     "toma": "Número de serie",
+     "clase": "foto",
+     "archivo": "Foto",
+     "obligatoria": true,
+     "condicion": null,
+     "regla": null,
+     "repeticion": "Una por equipo",
+     "varias": true,
+     "unidad": null,
+     "nota": null
+    }
+   ]
   },
   {
    "tipo": "CPD secundario",
@@ -647,7 +1158,35 @@
    "etapa": "E03",
    "nombre": "Configuración y pruebas de conmutación",
    "protocolo": "Configuración y pruebas de conmutación",
-   "orden": 4
+   "orden": 4,
+   "tomas": [
+    {
+     "numero": 1,
+     "toma": "Configuración",
+     "clase": "foto",
+     "archivo": "Foto",
+     "obligatoria": true,
+     "condicion": null,
+     "regla": null,
+     "repeticion": "Una",
+     "varias": false,
+     "unidad": null,
+     "nota": "Captura de pantalla, sin contraseñas"
+    },
+    {
+     "numero": 2,
+     "toma": "Pruebas de conmutación",
+     "clase": "documento",
+     "archivo": "Protocolo (PDF)",
+     "obligatoria": true,
+     "condicion": null,
+     "regla": null,
+     "repeticion": "Una",
+     "varias": false,
+     "unidad": null,
+     "nota": null
+    }
+   ]
   },
   {
    "tipo": "CPD secundario",
@@ -655,7 +1194,22 @@
    "etapa": "E04",
    "nombre": "Capacitación",
    "protocolo": "Lista de asistencia",
-   "orden": 5
+   "orden": 5,
+   "tomas": [
+    {
+     "numero": 1,
+     "toma": "Lista de asistencia",
+     "clase": "documento",
+     "archivo": "Acta",
+     "obligatoria": true,
+     "condicion": null,
+     "regla": null,
+     "repeticion": "Una",
+     "varias": false,
+     "unidad": null,
+     "nota": null
+    }
+   ]
   },
   {
    "tipo": "Plaza de peaje LPR",
@@ -663,7 +1217,35 @@
    "etapa": "E00",
    "nombre": "Condición inicial",
    "protocolo": "Condición inicial por vía y de la sala técnica",
-   "orden": 1
+   "orden": 1,
+   "tomas": [
+    {
+     "numero": 1,
+     "toma": "Condición inicial de la vía",
+     "clase": "foto",
+     "archivo": "Foto",
+     "obligatoria": true,
+     "condicion": null,
+     "regla": null,
+     "repeticion": "Una por vía",
+     "varias": true,
+     "unidad": null,
+     "nota": null
+    },
+    {
+     "numero": 2,
+     "toma": "Sala técnica",
+     "clase": "foto",
+     "archivo": "Foto",
+     "obligatoria": true,
+     "condicion": null,
+     "regla": null,
+     "repeticion": "Una",
+     "varias": false,
+     "unidad": null,
+     "nota": null
+    }
+   ]
   },
   {
    "tipo": "Plaza de peaje LPR",
@@ -671,7 +1253,35 @@
    "etapa": "E01",
    "nombre": "Tablero exclusivo y UPS",
    "protocolo": "Tablero exclusivo y UPS de 10 kVA",
-   "orden": 2
+   "orden": 2,
+   "tomas": [
+    {
+     "numero": 1,
+     "toma": "Tablero exclusivo",
+     "clase": "foto",
+     "archivo": "Foto",
+     "obligatoria": true,
+     "condicion": null,
+     "regla": null,
+     "repeticion": "Una",
+     "varias": false,
+     "unidad": null,
+     "nota": null
+    },
+    {
+     "numero": 2,
+     "toma": "UPS de 10 kVA",
+     "clase": "foto",
+     "archivo": "Foto",
+     "obligatoria": true,
+     "condicion": null,
+     "regla": null,
+     "repeticion": "Una",
+     "varias": false,
+     "unidad": null,
+     "nota": null
+    }
+   ]
   },
   {
    "tipo": "Plaza de peaje LPR",
@@ -679,7 +1289,35 @@
    "etapa": "E02",
    "nombre": "Postación y montaje por vía",
    "protocolo": "Montaje por vía, con número de serie de cada lector",
-   "orden": 3
+   "orden": 3,
+   "tomas": [
+    {
+     "numero": 1,
+     "toma": "Montaje en la vía",
+     "clase": "foto",
+     "archivo": "Foto",
+     "obligatoria": true,
+     "condicion": null,
+     "regla": null,
+     "repeticion": "Una por vía",
+     "varias": true,
+     "unidad": null,
+     "nota": null
+    },
+    {
+     "numero": 2,
+     "toma": "Número de serie del lector",
+     "clase": "foto",
+     "archivo": "Foto",
+     "obligatoria": true,
+     "condicion": null,
+     "regla": null,
+     "repeticion": "Una por lector",
+     "varias": true,
+     "unidad": null,
+     "nota": null
+    }
+   ]
   },
   {
    "tipo": "Plaza de peaje LPR",
@@ -687,7 +1325,35 @@
    "etapa": "E03",
    "nombre": "Cableado y comunicaciones",
    "protocolo": "Cableado y comunicaciones por vía",
-   "orden": 4
+   "orden": 4,
+   "tomas": [
+    {
+     "numero": 1,
+     "toma": "Cableado",
+     "clase": "foto",
+     "archivo": "Foto",
+     "obligatoria": true,
+     "condicion": null,
+     "regla": null,
+     "repeticion": "Una por vía",
+     "varias": true,
+     "unidad": null,
+     "nota": null
+    },
+    {
+     "numero": 2,
+     "toma": "Comunicaciones",
+     "clase": "foto",
+     "archivo": "Foto",
+     "obligatoria": true,
+     "condicion": null,
+     "regla": null,
+     "repeticion": "Una",
+     "varias": false,
+     "unidad": null,
+     "nota": null
+    }
+   ]
   },
   {
    "tipo": "Plaza de peaje LPR",
@@ -695,7 +1361,35 @@
    "etapa": "E04",
    "nombre": "Integración y prueba de lectura por vía",
    "protocolo": "Prueba de lectura por vía; las patentes de prueba solo en el protocolo",
-   "orden": 5
+   "orden": 5,
+   "tomas": [
+    {
+     "numero": 1,
+     "toma": "Prueba de lectura",
+     "clase": "foto",
+     "archivo": "Foto",
+     "obligatoria": true,
+     "condicion": null,
+     "regla": null,
+     "repeticion": "Una por vía",
+     "varias": true,
+     "unidad": null,
+     "nota": "Las patentes de prueba solo van en el protocolo, nunca en la foto"
+    },
+    {
+     "numero": 2,
+     "toma": "Protocolo de integración",
+     "clase": "documento",
+     "archivo": "Protocolo (PDF)",
+     "obligatoria": true,
+     "condicion": null,
+     "regla": null,
+     "repeticion": "Una",
+     "varias": false,
+     "unidad": null,
+     "nota": null
+    }
+   ]
   },
   {
    "tipo": "Punto de cámara",
@@ -703,7 +1397,100 @@
    "etapa": "E00",
    "nombre": "Condición inicial",
    "protocolo": "4 orientaciones, empalme o luminaria existente, calzada y berma, daños preexistentes",
-   "orden": 1
+   "orden": 1,
+   "tomas": [
+    {
+     "numero": 1,
+     "toma": "Orientación norte",
+     "clase": "foto",
+     "archivo": "Foto",
+     "obligatoria": true,
+     "condicion": null,
+     "regla": null,
+     "repeticion": "Una",
+     "varias": false,
+     "unidad": null,
+     "nota": null
+    },
+    {
+     "numero": 2,
+     "toma": "Orientación sur",
+     "clase": "foto",
+     "archivo": "Foto",
+     "obligatoria": true,
+     "condicion": null,
+     "regla": null,
+     "repeticion": "Una",
+     "varias": false,
+     "unidad": null,
+     "nota": null
+    },
+    {
+     "numero": 3,
+     "toma": "Orientación oriente",
+     "clase": "foto",
+     "archivo": "Foto",
+     "obligatoria": true,
+     "condicion": null,
+     "regla": null,
+     "repeticion": "Una",
+     "varias": false,
+     "unidad": null,
+     "nota": null
+    },
+    {
+     "numero": 4,
+     "toma": "Orientación poniente",
+     "clase": "foto",
+     "archivo": "Foto",
+     "obligatoria": true,
+     "condicion": null,
+     "regla": null,
+     "repeticion": "Una",
+     "varias": false,
+     "unidad": null,
+     "nota": null
+    },
+    {
+     "numero": 5,
+     "toma": "Empalme o luminaria existente",
+     "clase": "foto",
+     "archivo": "Foto",
+     "obligatoria": true,
+     "condicion": null,
+     "regla": null,
+     "repeticion": "Una",
+     "varias": false,
+     "unidad": null,
+     "nota": null
+    },
+    {
+     "numero": 6,
+     "toma": "Calzada y berma",
+     "clase": "foto",
+     "archivo": "Foto",
+     "obligatoria": true,
+     "condicion": null,
+     "regla": null,
+     "repeticion": "Una",
+     "varias": false,
+     "unidad": null,
+     "nota": null
+    },
+    {
+     "numero": 7,
+     "toma": "Daños preexistentes",
+     "clase": "foto",
+     "archivo": "Foto",
+     "obligatoria": false,
+     "condicion": null,
+     "regla": null,
+     "repeticion": "Una",
+     "varias": false,
+     "unidad": null,
+     "nota": "Solo si hay daños"
+    }
+   ]
   },
   {
    "tipo": "Punto de cámara",
@@ -711,7 +1498,48 @@
    "etapa": "E01",
    "nombre": "Replanteo y autorización de trabajo en ruta",
    "protocolo": "Autorización vigente, señalización instalada, replanteo",
-   "orden": 2
+   "orden": 2,
+   "tomas": [
+    {
+     "numero": 1,
+     "toma": "Autorización de trabajo en ruta vigente",
+     "clase": "documento",
+     "archivo": "Autorización de trabajo en ruta",
+     "obligatoria": true,
+     "condicion": null,
+     "regla": null,
+     "repeticion": "Una",
+     "varias": false,
+     "unidad": null,
+     "nota": null
+    },
+    {
+     "numero": 2,
+     "toma": "Señalización instalada",
+     "clase": "foto",
+     "archivo": "Foto",
+     "obligatoria": true,
+     "condicion": null,
+     "regla": null,
+     "repeticion": "Una",
+     "varias": false,
+     "unidad": null,
+     "nota": null
+    },
+    {
+     "numero": 3,
+     "toma": "Replanteo marcado en terreno",
+     "clase": "foto",
+     "archivo": "Foto",
+     "obligatoria": true,
+     "condicion": null,
+     "regla": null,
+     "repeticion": "Una",
+     "varias": false,
+     "unidad": null,
+     "nota": null
+    }
+   ]
   },
   {
    "tipo": "Punto de cámara",
@@ -719,7 +1547,35 @@
    "etapa": "E02",
    "nombre": "Mecánica de suelos",
    "protocolo": "Toma de muestra; certificado del laboratorio (PDF)",
-   "orden": 3
+   "orden": 3,
+   "tomas": [
+    {
+     "numero": 1,
+     "toma": "Toma de muestra",
+     "clase": "foto",
+     "archivo": "Foto",
+     "obligatoria": true,
+     "condicion": null,
+     "regla": null,
+     "repeticion": "Una",
+     "varias": false,
+     "unidad": null,
+     "nota": null
+    },
+    {
+     "numero": 2,
+     "toma": "Certificado del laboratorio",
+     "clase": "documento",
+     "archivo": "Certificado",
+     "obligatoria": true,
+     "condicion": null,
+     "regla": null,
+     "repeticion": "Una",
+     "varias": false,
+     "unidad": null,
+     "nota": null
+    }
+   ]
   },
   {
    "tipo": "Punto de cámara",
@@ -727,7 +1583,61 @@
    "etapa": "E03",
    "nombre": "Excavación y fundación",
    "protocolo": "Excavación, armadura y pernos antes de hormigonar, guía del hormigón, probetas",
-   "orden": 4
+   "orden": 4,
+   "tomas": [
+    {
+     "numero": 1,
+     "toma": "Excavación",
+     "clase": "foto",
+     "archivo": "Foto",
+     "obligatoria": true,
+     "condicion": null,
+     "regla": null,
+     "repeticion": "Una",
+     "varias": false,
+     "unidad": null,
+     "nota": null
+    },
+    {
+     "numero": 2,
+     "toma": "Armadura y pernos antes de hormigonar",
+     "clase": "foto",
+     "archivo": "Foto",
+     "obligatoria": true,
+     "condicion": null,
+     "regla": null,
+     "repeticion": "Una",
+     "varias": false,
+     "unidad": null,
+     "nota": null
+    },
+    {
+     "numero": 3,
+     "toma": "Guía de despacho del hormigón",
+     "clase": "documento",
+     "archivo": "Guía de despacho",
+     "obligatoria": true,
+     "condicion": null,
+     "regla": null,
+     "repeticion": "Una",
+     "varias": false,
+     "unidad": null,
+     "nota": null
+    },
+    {
+     "numero": 4,
+     "toma": "Probetas",
+     "clase": "foto",
+     "archivo": "Foto",
+     "obligatoria": true,
+     "condicion": null,
+     "regla": null,
+     "repeticion": "Una",
+     "varias": false,
+     "unidad": null,
+     "nota": null
+    }
+   ]
   },
   {
    "tipo": "Punto de cámara",
@@ -735,15 +1645,126 @@
    "etapa": "E04",
    "nombre": "Malla de puesta a tierra",
    "protocolo": "Malla antes de tapar; instrumento con la lectura (menos de 5 ohm)",
-   "orden": 5
+   "orden": 5,
+   "tomas": [
+    {
+     "numero": 1,
+     "toma": "Malla antes de tapar",
+     "clase": "foto",
+     "archivo": "Foto",
+     "obligatoria": true,
+     "condicion": null,
+     "regla": null,
+     "repeticion": "Una",
+     "varias": false,
+     "unidad": null,
+     "nota": null
+    },
+    {
+     "numero": 2,
+     "toma": "Instrumento con la lectura",
+     "clase": "foto",
+     "archivo": "Medición de puesta a tierra",
+     "obligatoria": true,
+     "condicion": null,
+     "regla": null,
+     "repeticion": "Una",
+     "varias": false,
+     "unidad": null,
+     "nota": null
+    },
+    {
+     "numero": 3,
+     "toma": "Resistencia de puesta a tierra",
+     "clase": "dato",
+     "archivo": null,
+     "obligatoria": true,
+     "condicion": null,
+     "regla": null,
+     "repeticion": "Una",
+     "varias": false,
+     "unidad": "ohm",
+     "nota": "Debe ser menor que 5 ohm"
+    }
+   ]
   },
   {
    "tipo": "Punto de cámara",
    "zona": "R160",
    "etapa": "E05",
    "nombre": "Poste de 14 m",
-   "protocolo": "Izado, aplomado, canastillo y brazo (en NT), placa del poste",
-   "orden": 6
+   "protocolo": "Izado, aplomado, canastillo y brazo (en NT), brazo de la antena satelital, placa del poste",
+   "orden": 6,
+   "tomas": [
+    {
+     "numero": 1,
+     "toma": "Izado",
+     "clase": "foto",
+     "archivo": "Foto",
+     "obligatoria": true,
+     "condicion": null,
+     "regla": null,
+     "repeticion": "Una",
+     "varias": false,
+     "unidad": null,
+     "nota": null
+    },
+    {
+     "numero": 2,
+     "toma": "Aplomado",
+     "clase": "foto",
+     "archivo": "Foto",
+     "obligatoria": true,
+     "condicion": null,
+     "regla": null,
+     "repeticion": "Una",
+     "varias": false,
+     "unidad": null,
+     "nota": null
+    },
+    {
+     "numero": 3,
+     "toma": "Canastillo y brazo",
+     "clase": "foto",
+     "archivo": "Foto",
+     "obligatoria": true,
+     "condicion": "Con cámara térmica",
+     "regla": {
+      "campo": "camaras",
+      "contiene": "1 térmica"
+     },
+     "repeticion": "Una",
+     "varias": false,
+     "unidad": null,
+     "nota": null
+    },
+    {
+     "numero": 4,
+     "toma": "Brazo de la antena satelital",
+     "clase": "foto",
+     "archivo": "Foto",
+     "obligatoria": true,
+     "condicion": null,
+     "regla": null,
+     "repeticion": "Una",
+     "varias": false,
+     "unidad": null,
+     "nota": "Que se vean la fijación al poste y la altura"
+    },
+    {
+     "numero": 5,
+     "toma": "Placa del poste",
+     "clase": "foto",
+     "archivo": "Foto",
+     "obligatoria": true,
+     "condicion": null,
+     "regla": null,
+     "repeticion": "Una",
+     "varias": false,
+     "unidad": null,
+     "nota": null
+    }
+   ]
   },
   {
    "tipo": "Punto de cámara",
@@ -751,7 +1772,48 @@
    "etapa": "E06",
    "nombre": "Canalización",
    "protocolo": "Cañería galvanizada, conduit y cruces antes de tapar; metros ejecutados",
-   "orden": 7
+   "orden": 7,
+   "tomas": [
+    {
+     "numero": 1,
+     "toma": "Cañería galvanizada antes de tapar",
+     "clase": "foto",
+     "archivo": "Foto",
+     "obligatoria": true,
+     "condicion": null,
+     "regla": null,
+     "repeticion": "Una",
+     "varias": false,
+     "unidad": null,
+     "nota": null
+    },
+    {
+     "numero": 2,
+     "toma": "Conduit y cruces antes de tapar",
+     "clase": "foto",
+     "archivo": "Foto",
+     "obligatoria": true,
+     "condicion": null,
+     "regla": null,
+     "repeticion": "Una",
+     "varias": false,
+     "unidad": null,
+     "nota": null
+    },
+    {
+     "numero": 3,
+     "toma": "Metros ejecutados",
+     "clase": "dato",
+     "archivo": null,
+     "obligatoria": true,
+     "condicion": null,
+     "regla": null,
+     "repeticion": "Una",
+     "varias": false,
+     "unidad": "m",
+     "nota": null
+    }
+   ]
   },
   {
    "tipo": "Punto de cámara",
@@ -759,7 +1821,61 @@
    "etapa": "E07",
    "nombre": "Energía",
    "protocolo": "Empalme o subestación, tablero, protecciones, supresor, número de medidor",
-   "orden": 8
+   "orden": 8,
+   "tomas": [
+    {
+     "numero": 1,
+     "toma": "Empalme o subestación",
+     "clase": "foto",
+     "archivo": "Foto",
+     "obligatoria": true,
+     "condicion": null,
+     "regla": null,
+     "repeticion": "Una",
+     "varias": false,
+     "unidad": null,
+     "nota": null
+    },
+    {
+     "numero": 2,
+     "toma": "Tablero y protecciones",
+     "clase": "foto",
+     "archivo": "Foto",
+     "obligatoria": true,
+     "condicion": null,
+     "regla": null,
+     "repeticion": "Una",
+     "varias": false,
+     "unidad": null,
+     "nota": null
+    },
+    {
+     "numero": 3,
+     "toma": "Supresor de transientes",
+     "clase": "foto",
+     "archivo": "Foto",
+     "obligatoria": true,
+     "condicion": null,
+     "regla": null,
+     "repeticion": "Una",
+     "varias": false,
+     "unidad": null,
+     "nota": null
+    },
+    {
+     "numero": 4,
+     "toma": "Número de medidor",
+     "clase": "dato",
+     "archivo": null,
+     "obligatoria": true,
+     "condicion": null,
+     "regla": null,
+     "repeticion": "Una",
+     "varias": false,
+     "unidad": "texto",
+     "nota": null
+    }
+   ]
   },
   {
    "tipo": "Punto de cámara",
@@ -767,15 +1883,178 @@
    "etapa": "E08",
    "nombre": "Acometida de fibra",
    "protocolo": "Derivación, bandeja de empalme; archivo OTDR",
-   "orden": 9
+   "orden": 9,
+   "tomas": [
+    {
+     "numero": 1,
+     "toma": "Derivación",
+     "clase": "foto",
+     "archivo": "Foto",
+     "obligatoria": true,
+     "condicion": null,
+     "regla": null,
+     "repeticion": "Una",
+     "varias": false,
+     "unidad": null,
+     "nota": null
+    },
+    {
+     "numero": 2,
+     "toma": "Bandeja de empalme",
+     "clase": "foto",
+     "archivo": "Foto",
+     "obligatoria": true,
+     "condicion": null,
+     "regla": null,
+     "repeticion": "Una",
+     "varias": false,
+     "unidad": null,
+     "nota": null
+    },
+    {
+     "numero": 3,
+     "toma": "Medición OTDR",
+     "clase": "documento",
+     "archivo": "Medición OTDR",
+     "obligatoria": true,
+     "condicion": null,
+     "regla": null,
+     "repeticion": "Una",
+     "varias": false,
+     "unidad": null,
+     "nota": null
+    }
+   ]
   },
   {
    "tipo": "Punto de cámara",
    "zona": "R160",
    "etapa": "E09",
    "nombre": "Montaje de equipos",
-   "protocolo": "Cámara, dual térmica en NT, gabinetes, respaldo eléctrico; etiqueta con número de serie de cada equipo",
-   "orden": 10
+   "protocolo": "Cámara, dual térmica en NT, gabinetes, UPS y banco de baterías extendido según el plano aprobado, antena Starlink en su brazo con ruta del cable y tierra, mapa de obstrucciones en la orientación final; etiqueta con número de serie de cada equipo",
+   "orden": 10,
+   "tomas": [
+    {
+     "numero": 1,
+     "toma": "Cámara PTZ",
+     "clase": "foto",
+     "archivo": "Foto",
+     "obligatoria": true,
+     "condicion": null,
+     "regla": null,
+     "repeticion": "Una",
+     "varias": false,
+     "unidad": null,
+     "nota": null
+    },
+    {
+     "numero": 2,
+     "toma": "Cámara dual térmica",
+     "clase": "foto",
+     "archivo": "Foto",
+     "obligatoria": true,
+     "condicion": "Con cámara térmica",
+     "regla": {
+      "campo": "camaras",
+      "contiene": "1 térmica"
+     },
+     "repeticion": "Una",
+     "varias": false,
+     "unidad": null,
+     "nota": null
+    },
+    {
+     "numero": 3,
+     "toma": "Gabinetes",
+     "clase": "foto",
+     "archivo": "Foto",
+     "obligatoria": true,
+     "condicion": null,
+     "regla": null,
+     "repeticion": "Una",
+     "varias": false,
+     "unidad": null,
+     "nota": null
+    },
+    {
+     "numero": 4,
+     "toma": "UPS del punto",
+     "clase": "foto",
+     "archivo": "Foto",
+     "obligatoria": true,
+     "condicion": null,
+     "regla": null,
+     "repeticion": "Una",
+     "varias": false,
+     "unidad": null,
+     "nota": null
+    },
+    {
+     "numero": 5,
+     "toma": "Banco de baterías extendido instalado según el plano aprobado",
+     "clase": "foto",
+     "archivo": "Foto",
+     "obligatoria": true,
+     "condicion": null,
+     "regla": null,
+     "repeticion": "Una por banco",
+     "varias": true,
+     "unidad": null,
+     "nota": "Conexiones, protecciones y fijación a la vista"
+    },
+    {
+     "numero": 6,
+     "toma": "Antena Starlink montada en su brazo",
+     "clase": "foto",
+     "archivo": "Foto",
+     "obligatoria": true,
+     "condicion": null,
+     "regla": null,
+     "repeticion": "Una",
+     "varias": false,
+     "unidad": null,
+     "nota": "Que se vean la fijación y la orientación"
+    },
+    {
+     "numero": 7,
+     "toma": "Ruta del cable y puesta a tierra de la antena",
+     "clase": "foto",
+     "archivo": "Foto",
+     "obligatoria": true,
+     "condicion": null,
+     "regla": null,
+     "repeticion": "Una",
+     "varias": false,
+     "unidad": null,
+     "nota": "Con los sellos de entrada al gabinete"
+    },
+    {
+     "numero": 8,
+     "toma": "Mapa de obstrucciones en la orientación final",
+     "clase": "foto",
+     "archivo": "Foto",
+     "obligatoria": true,
+     "condicion": null,
+     "regla": null,
+     "repeticion": "Una",
+     "varias": false,
+     "unidad": null,
+     "nota": "Captura de la aplicación de Starlink, sin datos de la cuenta"
+    },
+    {
+     "numero": 9,
+     "toma": "Etiqueta con número de serie",
+     "clase": "foto",
+     "archivo": "Foto",
+     "obligatoria": true,
+     "condicion": null,
+     "regla": null,
+     "repeticion": "Una por equipo",
+     "varias": true,
+     "unidad": null,
+     "nota": "Incluye la UPS, cada banco y el terminal Starlink"
+    }
+   ]
   },
   {
    "tipo": "Punto de cámara",
@@ -783,15 +2062,123 @@
    "etapa": "E10",
    "nombre": "Iluminación",
    "protocolo": "Luminarias retiradas e instaladas, con cantidad",
-   "orden": 11
+   "orden": 11,
+   "tomas": [
+    {
+     "numero": 1,
+     "toma": "Luminarias retiradas",
+     "clase": "foto",
+     "archivo": "Foto",
+     "obligatoria": true,
+     "condicion": null,
+     "regla": null,
+     "repeticion": "Una",
+     "varias": false,
+     "unidad": null,
+     "nota": null
+    },
+    {
+     "numero": 2,
+     "toma": "Luminarias instaladas",
+     "clase": "foto",
+     "archivo": "Foto",
+     "obligatoria": true,
+     "condicion": null,
+     "regla": null,
+     "repeticion": "Una",
+     "varias": false,
+     "unidad": null,
+     "nota": null
+    },
+    {
+     "numero": 3,
+     "toma": "Cantidad de luminarias retiradas",
+     "clase": "dato",
+     "archivo": null,
+     "obligatoria": true,
+     "condicion": null,
+     "regla": null,
+     "repeticion": "Una",
+     "varias": false,
+     "unidad": "unidades",
+     "nota": null
+    },
+    {
+     "numero": 4,
+     "toma": "Cantidad de luminarias instaladas",
+     "clase": "dato",
+     "archivo": null,
+     "obligatoria": true,
+     "condicion": null,
+     "regla": null,
+     "repeticion": "Una",
+     "varias": false,
+     "unidad": "unidades",
+     "nota": null
+    }
+   ]
   },
   {
    "tipo": "Punto de cámara",
    "zona": "R160",
    "etapa": "E11",
    "nombre": "Energización y pruebas",
-   "protocolo": "Prueba de autonomía de 6 horas, video del punto en la plataforma, protocolo firmado",
-   "orden": 12
+   "protocolo": "Prueba de autonomía de 6 horas con la carga real, prueba de conmutación al enlace satelital, video del punto en la plataforma, protocolo firmado",
+   "orden": 12,
+   "tomas": [
+    {
+     "numero": 1,
+     "toma": "Prueba de autonomía de 6 horas",
+     "clase": "documento",
+     "archivo": "Protocolo (PDF)",
+     "obligatoria": true,
+     "condicion": null,
+     "regla": null,
+     "repeticion": "Una",
+     "varias": false,
+     "unidad": null,
+     "nota": "Con la carga real del punto (Circular, resp. N°77); registro con hora de inicio y de término"
+    },
+    {
+     "numero": 2,
+     "toma": "Prueba de conmutación al enlace satelital",
+     "clase": "documento",
+     "archivo": "Protocolo (PDF)",
+     "obligatoria": true,
+     "condicion": null,
+     "regla": null,
+     "repeticion": "Una",
+     "varias": false,
+     "unidad": null,
+     "nota": "Corte del enlace principal y retorno; reactivación en 10 minutos o menos"
+    },
+    {
+     "numero": 3,
+     "toma": "Video del punto en la plataforma",
+     "clase": "video",
+     "archivo": "Video",
+     "obligatoria": true,
+     "condicion": null,
+     "regla": null,
+     "repeticion": "Una",
+     "varias": false,
+     "unidad": null,
+     "nota": null
+    },
+    {
+     "numero": 4,
+     "toma": "Protocolo firmado",
+     "clase": "documento",
+     "archivo": "Protocolo (PDF)",
+     "obligatoria": true,
+     "condicion": null,
+     "regla": null,
+     "repeticion": "Una",
+     "varias": false,
+     "unidad": null,
+     "nota": null
+    }
+   ]
   },
   {
    "tipo": "Punto de cámara",
@@ -799,7 +2186,48 @@
    "etapa": "E12",
    "nombre": "Entrega",
    "protocolo": "Punto terminado, as-built del punto, observaciones del Inspector Fiscal cerradas",
-   "orden": 13
+   "orden": 13,
+   "tomas": [
+    {
+     "numero": 1,
+     "toma": "Punto terminado",
+     "clase": "foto",
+     "archivo": "Foto",
+     "obligatoria": true,
+     "condicion": null,
+     "regla": null,
+     "repeticion": "Una",
+     "varias": false,
+     "unidad": null,
+     "nota": null
+    },
+    {
+     "numero": 2,
+     "toma": "As-built del punto",
+     "clase": "documento",
+     "archivo": "Plano as-built",
+     "obligatoria": true,
+     "condicion": null,
+     "regla": null,
+     "repeticion": "Una",
+     "varias": false,
+     "unidad": null,
+     "nota": null
+    },
+    {
+     "numero": 3,
+     "toma": "Observaciones del Inspector Fiscal cerradas",
+     "clase": "documento",
+     "archivo": "Acta",
+     "obligatoria": true,
+     "condicion": null,
+     "regla": null,
+     "repeticion": "Una",
+     "varias": false,
+     "unidad": null,
+     "nota": null
+    }
+   ]
   },
   {
    "tipo": "Sala espejo",
@@ -807,7 +2235,35 @@
    "etapa": "E00",
    "nombre": "Condición inicial",
    "protocolo": "Condición inicial y acta de disponibilidad del recinto",
-   "orden": 1
+   "orden": 1,
+   "tomas": [
+    {
+     "numero": 1,
+     "toma": "Condición inicial del recinto",
+     "clase": "foto",
+     "archivo": "Foto",
+     "obligatoria": true,
+     "condicion": null,
+     "regla": null,
+     "repeticion": "Una",
+     "varias": false,
+     "unidad": null,
+     "nota": null
+    },
+    {
+     "numero": 2,
+     "toma": "Acta de disponibilidad",
+     "clase": "documento",
+     "archivo": "Acta",
+     "obligatoria": true,
+     "condicion": null,
+     "regla": null,
+     "repeticion": "Una",
+     "varias": false,
+     "unidad": null,
+     "nota": null
+    }
+   ]
   },
   {
    "tipo": "Sala espejo",
@@ -815,7 +2271,35 @@
    "etapa": "E01",
    "nombre": "Habilitación",
    "protocolo": "Obra civil, resistencia al fuego, climatización y eléctrica (en los CPD)",
-   "orden": 2
+   "orden": 2,
+   "tomas": [
+    {
+     "numero": 1,
+     "toma": "Habilitación del puesto",
+     "clase": "foto",
+     "archivo": "Foto",
+     "obligatoria": true,
+     "condicion": null,
+     "regla": null,
+     "repeticion": "Una",
+     "varias": false,
+     "unidad": null,
+     "nota": null
+    },
+    {
+     "numero": 2,
+     "toma": "Instalación eléctrica",
+     "clase": "foto",
+     "archivo": "Foto",
+     "obligatoria": true,
+     "condicion": null,
+     "regla": null,
+     "repeticion": "Una",
+     "varias": false,
+     "unidad": null,
+     "nota": null
+    }
+   ]
   },
   {
    "tipo": "Sala espejo",
@@ -823,7 +2307,35 @@
    "etapa": "E02",
    "nombre": "Montaje",
    "protocolo": "Racks, servidores, almacenamiento, conmutación y pantallas, con número de serie",
-   "orden": 3
+   "orden": 3,
+   "tomas": [
+    {
+     "numero": 1,
+     "toma": "Estaciones y pantallas",
+     "clase": "foto",
+     "archivo": "Foto",
+     "obligatoria": true,
+     "condicion": null,
+     "regla": null,
+     "repeticion": "Una",
+     "varias": false,
+     "unidad": null,
+     "nota": null
+    },
+    {
+     "numero": 2,
+     "toma": "Número de serie",
+     "clase": "foto",
+     "archivo": "Foto",
+     "obligatoria": true,
+     "condicion": null,
+     "regla": null,
+     "repeticion": "Una por equipo",
+     "varias": true,
+     "unidad": null,
+     "nota": null
+    }
+   ]
   },
   {
    "tipo": "Sala espejo",
@@ -831,7 +2343,35 @@
    "etapa": "E03",
    "nombre": "Configuración y pruebas de conmutación",
    "protocolo": "Configuración y pruebas de conmutación",
-   "orden": 4
+   "orden": 4,
+   "tomas": [
+    {
+     "numero": 1,
+     "toma": "Configuración",
+     "clase": "foto",
+     "archivo": "Foto",
+     "obligatoria": true,
+     "condicion": null,
+     "regla": null,
+     "repeticion": "Una",
+     "varias": false,
+     "unidad": null,
+     "nota": "Captura de pantalla, sin contraseñas"
+    },
+    {
+     "numero": 2,
+     "toma": "Pruebas de conmutación",
+     "clase": "documento",
+     "archivo": "Protocolo (PDF)",
+     "obligatoria": true,
+     "condicion": null,
+     "regla": null,
+     "repeticion": "Una",
+     "varias": false,
+     "unidad": null,
+     "nota": null
+    }
+   ]
   },
   {
    "tipo": "Sala espejo",
@@ -839,7 +2379,22 @@
    "etapa": "E04",
    "nombre": "Capacitación",
    "protocolo": "Lista de asistencia",
-   "orden": 5
+   "orden": 5,
+   "tomas": [
+    {
+     "numero": 1,
+     "toma": "Lista de asistencia",
+     "clase": "documento",
+     "archivo": "Acta",
+     "obligatoria": true,
+     "condicion": null,
+     "regla": null,
+     "repeticion": "Una",
+     "varias": false,
+     "unidad": null,
+     "nota": null
+    }
+   ]
   }
  ],
  "ejecuto": [
@@ -876,6 +2431,8 @@
   "Medición de puesta a tierra",
   "Certificado",
   "Guía de despacho",
-  "Acta"
+  "Acta",
+  "Autorización de trabajo en ruta",
+  "Plano as-built"
  ]
 }

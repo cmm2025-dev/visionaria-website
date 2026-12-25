@@ -217,6 +217,8 @@ async function navegador() {
   const browser = await chromium.launch(ejecutable ? { executablePath: ejecutable } : {});
   const ctx = await browser.newContext();
   const page = await ctx.newPage();
+  // Saving a stage with required shots missing asks first: these tests save partial stages on purpose.
+  page.on('dialog', d => d.accept());
   const errores = [];
   page.on('pageerror', e => errores.push(e.message));
   const pedidos = [];
@@ -247,8 +249,8 @@ async function navegador() {
   ver('un punto de captura ofrece E00 a E12', etapasCaptura.length === 13, JSON.stringify(etapasCaptura));
   await page.selectOption('#activity', 'Malla de puesta a tierra');
   const tomas = await page.$$eval('#proto-slots .proto-slot strong', s => s.map(x => x.textContent));
-  // The bundled lists (version 1) have no «Tomas» sheet: one generic shot, nothing guessed from «Protocolo».
-  ver('sin hoja «Tomas», una toma genérica y nada deducido', tomas.length === 1 && tomas[0].startsWith('E04-1 · Fotos de la etapa'), JSON.stringify(tomas));
+  // The bundled lists (version 2): the shots of the «Tomas» sheet, photos only.
+  ver('la etapa trae las fotos de la hoja «Tomas»', tomas.length === 2 && tomas[0].startsWith('E04-1 · Malla antes de tapar'), JSON.stringify(tomas));
   ver('el nombre sigue la convención de CAR', (await page.textContent('#name-example')) === 'CAR-R160-17-E04-AAAAMMDD-hhmmss-1.jpg');
   await page.selectOption('#commune', 'CPD');
   await page.selectOption('#point', 'CPD-CHI');
@@ -317,54 +319,67 @@ async function navegador() {
   await browser.close();
 }
 
-// The «Tomas» sheet (version 2 of the lists), injected into what the server sends: photos, values and files apart.
+// The «Tomas» sheet of the lists (version 2, bundled copy): conditions, repetition, values with units, files apart.
 async function hojaTomas() {
   console.log('Hoja «Tomas» (listas versión 2)');
   const ejecutable = process.env.CHROMIUM_PATH ?? (existsSync('/opt/pw-browsers/chromium') ? '/opt/pw-browsers/chromium' : undefined);
   const browser = await chromium.launch(ejecutable ? { executablePath: ejecutable } : {});
   const ctx = await browser.newContext({ serviceWorkers: 'block' });
-  await ctx.route('**/api/evidencias/p/costa-arauco/assets/proyecto.mjs', async route => {
-    const r = await route.fetch();
-    const texto = await r.text();
-    const datos = JSON.parse(texto.slice(texto.indexOf('export default ') + 15, texto.lastIndexOf(';')));
-    const e04 = datos.capturaPorEtapas.etapas['Punto de cámara|R160'].find(e => e.codigo === 'E04');
-    e04.tomas = [
-      { codigo: '1', label: 'Malla antes de tapar', tipo: 'foto', obligatoria: true },
-      { codigo: '2', label: 'Instrumento con la lectura', tipo: 'foto', repeticion: 'Una por medición' },
-      { codigo: '3', label: 'Resistencia medida (ohm)', tipo: 'dato', obligatoria: true },
-      { codigo: '4', label: 'Protocolo de medición', tipo: 'documento', obligatoria: true, condicion: 'Si la mide la distribuidora' },
-    ];
-    await route.fulfill({ response: r, body: `export default ${JSON.stringify(datos)};\n` });
-  });
   const page = await ctx.newPage();
   await ctx.addCookies([{ name: 'visionaria_intranet_session', value: cookie(U.tcar), domain: 'localhost', path: '/' }]);
   await page.goto(BASE + '/api/evidencias/p/costa-arauco/app', { waitUntil: 'networkidle' });
   await page.waitForTimeout(1500);
-  await page.selectOption('#point', 'R160-17');
-  await page.selectOption('#activity', 'Malla de puesta a tierra');
-  const slots = await page.$$eval('#proto-slots .proto-slot strong', s => s.map(x => x.textContent));
-  ver('solo las de clase Foto se fotografían', slots.length === 2 && slots[0].includes('obligatoria') && !slots[1].includes('obligatoria'), JSON.stringify(slots));
-  ver('la repetición se muestra', (await page.textContent('#proto-slots')).includes('Una por medición'));
-  ver('un Dato pide su valor', await page.$('[data-dato="E04-3"]') !== null);
-  ver('un Documento se recuerda aparte, con su condición', /Se entregan aparte.*Protocolo de medición · obligatoria · Si la mide la distribuidora/.test(await page.textContent('#proto-slots')));
+  const fotos = () => page.$$eval('#proto-slots .proto-slot strong', s => s.map(x => x.textContent));
+  const etapa = async (punto, nombre, zona = 'R160') => { await page.selectOption('#commune', zona); await page.selectOption('#point', punto); await page.selectOption('#activity', nombre); };
+  await etapa('R160-17', 'Poste de 14 m');
+  ver('«Con cámara térmica» aparece donde el punto tiene 1 térmica', (await fotos()).some(t => t.includes('Canastillo y brazo')), JSON.stringify(await fotos()));
+  await etapa('R160-01', 'Poste de 14 m');
+  ver('y no donde tiene 0 térmica', !(await fotos()).some(t => t.includes('Canastillo y brazo')) && (await fotos()).length === 4, JSON.stringify(await fotos()));
+  await etapa('R160-01', 'Condición inicial');
+  const e00 = await fotos();
+  ver('una toma con «No» se ofrece sin marcarse obligatoria', e00.length === 7 && /Daños preexistentes/.test(e00[6]) && !e00[6].includes('obligatoria') && e00[0].includes('obligatoria'), JSON.stringify(e00));
+  ver('la nota se muestra', (await page.textContent('#proto-slots')).includes('Solo si hay daños'));
+  await etapa('R160-17', 'Malla de puesta a tierra');
+  ver('un Dato pide su valor con su unidad y su nota', (await page.textContent('#proto-slots')).includes('E04-3 · Resistencia de puesta a tierra (ohm)') && (await page.textContent('#proto-slots')).includes('Debe ser menor que 5 ohm'));
+  const agregar = async (toma, n = 1) => {
+    for (let i = 0; i < n; i++) {
+      const [selector] = await Promise.all([page.waitForEvent('filechooser'), page.click(`[data-proto-gallery="${toma}"]`)]);
+      await selector.setFiles(PNG);
+      await page.waitForTimeout(600);
+    }
+  };
   await page.selectOption('#executor', 'Dictek');
-  const [selector] = await Promise.all([page.waitForEvent('filechooser'), page.click('[data-proto-gallery="E04-2"]')]);
-  await selector.setFiles(PNG);
-  await page.waitForTimeout(800);
+  await agregar('E04-1', 2);
+  ver('«Una»: una segunda captura reemplaza a la primera', (await page.$$('[data-proto-remove^="E04-1|"]')).length === 1);
+  await page.fill('[data-dato="E04-3"]', 'cinco');
+  await page.click('#save-capture');
+  await page.waitForTimeout(600);
+  ver('un número mal escrito no se guarda', ((await page.textContent('#form-error')) ?? '').includes('escribe un número'));
+  await page.fill('[data-dato="E04-3"]', '3,2');
   let aviso = '';
   page.once('dialog', d => { aviso = d.message(); d.dismiss(); });
   await page.click('#save-capture');
   await page.waitForTimeout(800);
-  ver('faltan obligatorias: pregunta antes de guardar', aviso.includes('E04-1 Malla antes de tapar') && aviso.includes('E04-3 Resistencia medida (ohm)'), aviso);
-  await page.fill('[data-dato="E04-3"]', '3,2');
-  page.once('dialog', d => { aviso = d.message(); d.accept(); });
+  ver('faltan obligatorias: pregunta antes de guardar', aviso.includes('E04-2 Instrumento con la lectura') && !aviso.includes('E04-3'), aviso);
+  page.once('dialog', d => d.accept());
   await page.click('#save-capture');
   await page.waitForTimeout(2500);
   const filas = await page.evaluate(() => new Promise(ok => {
     const r = indexedDB.open('visionaria-evidencias-v1-costa-arauco');
-    r.onsuccess = () => { const q = r.result.transaction('photos').objectStore('photos').getAll(); q.onsuccess = () => ok(q.result.map(x => x.datos)); };
+    r.onsuccess = () => { const q = r.result.transaction('photos').objectStore('photos').getAll(); q.onsuccess = () => ok(q.result.map(x => ({ datos: x.datos, faltan: x.faltan, archivo: x.archivo }))); };
   }));
-  ver('el valor viaja con el registro', JSON.stringify(filas[0]) === JSON.stringify([{ toma: 'E04-3', nombre: 'Resistencia medida (ohm)', valor: '3,2' }]), JSON.stringify(filas));
+  ver('el valor viaja con su unidad', JSON.stringify(filas[0]?.datos) === JSON.stringify([{ toma: 'E04-3', nombre: 'Resistencia de puesta a tierra', valor: '3,2', unidad: 'ohm' }]), JSON.stringify(filas));
+  ver('y lo que faltó queda en el registro', JSON.stringify(filas[0]?.faltan) === JSON.stringify(['E04-2 Instrumento con la lectura']) && filas[0]?.archivo === 'Foto', JSON.stringify(filas));
+  await page.goto(BASE + '/api/evidencias/p/costa-arauco/app', { waitUntil: 'networkidle' });   // after saving, the app shows the records
+  await page.waitForTimeout(1500);
+  await etapa('R160-17', 'Acometida de fibra');
+  ver('un Documento se recuerda aparte, con su archivo', /Se entregan aparte.*Medición OTDR \(Medición OTDR\) · obligatoria/.test(await page.textContent('#proto-slots')));
+  await etapa('R160-17', 'Montaje de equipos');
+  ver('«Una por banco» (v2 real) admite varias capturas', (await fotos()).some(t => t.includes('Banco de baterías')) && (await page.textContent('#proto-slots')).includes('Una por banco: admite varias capturas'));
+  await etapa('LPR-CHI', 'Postación y montaje por vía', 'LPR');
+  await page.selectOption('#executor', 'Dictek');
+  await agregar('E02-2', 2);
+  ver('«Una por lector» admite varias capturas', (await page.$$('[data-proto-remove^="E02-2|"]')).length === 2);
   await browser.close();
 }
 

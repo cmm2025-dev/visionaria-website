@@ -66,7 +66,10 @@ export type Actividad = [label: string, slug: string, tipo: 'Etapa' | 'Novedad']
  * One guided shot of a stage. A «foto» is taken in the app; a «video» or «documento» is listed as a reminder, not
  * taken; a «dato» is a value written in the form.
  */
-export interface Toma { codigo: string; label: string; tipo?: 'foto' | 'video' | 'documento' | 'dato'; obligatoria?: boolean; condicion?: string; repeticion?: string }
+export interface Toma {
+  codigo: string; label: string; tipo?: 'foto' | 'video' | 'documento' | 'dato'; archivo?: string; obligatoria?: boolean;
+  condicion?: string; regla?: { campo: 'camaras'; contiene: string }; repeticion?: string; varias?: boolean; unidad?: string; nota?: string;
+}
 
 /** One stage of a kind of location, with its guided shots. Its label is the planilla's «Hecho» text. */
 export interface Etapa { codigo: string; label: string; tomas: Toma[] }
