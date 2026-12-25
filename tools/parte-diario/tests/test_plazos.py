@@ -98,24 +98,34 @@ class TiposDePlazo(unittest.TestCase):
 
 
 class SemaforoYAlertas(unittest.TestCase):
-    def test_semaforo(self):
-        lim = D(2027, 3, 20)
-        self.assertEqual(plazos.semaforo(lim, D(2027, 3, 14)), 'verde')     # 6 días
-        self.assertEqual(plazos.semaforo(lim, D(2027, 3, 15)), 'amarillo')  # 5
-        self.assertEqual(plazos.semaforo(lim, D(2027, 3, 18)), 'amarillo')  # 2
-        self.assertEqual(plazos.semaforo(lim, D(2027, 3, 19)), 'rojo')      # 1
-        self.assertEqual(plazos.semaforo(lim, D(2027, 3, 20)), 'rojo')      # vence hoy
-        self.assertEqual(plazos.semaforo(lim, D(2027, 3, 21)), 'vencido')
-        self.assertEqual(plazos.semaforo(lim, D(2027, 3, 21), cerrado=True), 'cerrado')
+    """Criterio interno: días hábiles que faltan (la fecha límite misma sigue al contrato)."""
+    # Viernes 21-05-2027 es feriado en los datos de prueba; límite: viernes 28-05-2027.
+    LIM = D(2027, 5, 28)
 
-    def test_alertas_a_5_y_2_dias_una_sola_vez(self):
-        lim = D(2027, 3, 20)
-        self.assertEqual(plazos.alertas_debidas(lim, D(2027, 3, 14)), [])
-        self.assertEqual(plazos.alertas_debidas(lim, D(2027, 3, 15)), ['5_dias'])
-        self.assertEqual(plazos.alertas_debidas(lim, D(2027, 3, 16), enviadas=['5_dias']), [])
-        self.assertEqual(plazos.alertas_debidas(lim, D(2027, 3, 18), enviadas=['5_dias']), ['2_dias'])
-        self.assertEqual(plazos.alertas_debidas(lim, D(2027, 3, 21), enviadas=['5_dias', '2_dias']), ['vencida'])
-        self.assertEqual(plazos.alertas_debidas(lim, D(2027, 3, 22), enviadas=['5_dias', '2_dias', 'vencida']), [])
+    def test_habiles_restantes(self):
+        self.assertEqual(plazos.habiles_restantes(D(2027, 5, 28), self.LIM, FERIADOS), 0)   # vence hoy
+        self.assertEqual(plazos.habiles_restantes(D(2027, 5, 27), self.LIM, FERIADOS), 1)
+        self.assertEqual(plazos.habiles_restantes(D(2027, 5, 20), self.LIM, FERIADOS), 5)   # salta el 21 y el fin de semana
+        self.assertEqual(plazos.habiles_restantes(D(2027, 5, 29), self.LIM, FERIADOS), -1)
+
+    def test_semaforo(self):
+        s = lambda hoy: plazos.semaforo(self.LIM, hoy, FERIADOS)
+        self.assertEqual(s(D(2027, 5, 19)), 'verde')      # 6 hábiles
+        self.assertEqual(s(D(2027, 5, 20)), 'amarillo')   # 5 hábiles, aunque sean 8 corridos
+        self.assertEqual(s(D(2027, 5, 26)), 'amarillo')   # 2
+        self.assertEqual(s(D(2027, 5, 27)), 'rojo')       # 1
+        self.assertEqual(s(D(2027, 5, 28)), 'rojo')       # vence hoy
+        self.assertEqual(s(D(2027, 5, 29)), 'vencido')
+        self.assertEqual(plazos.semaforo(self.LIM, D(2027, 5, 29), FERIADOS, cerrado=True), 'cerrado')
+
+    def test_alertas_a_5_y_2_habiles_una_sola_vez(self):
+        a = lambda hoy, enviadas=(): plazos.alertas_debidas(self.LIM, hoy, FERIADOS, enviadas)
+        self.assertEqual(a(D(2027, 5, 19)), [])
+        self.assertEqual(a(D(2027, 5, 20)), ['5_dias'])
+        self.assertEqual(a(D(2027, 5, 24), ['5_dias']), [])
+        self.assertEqual(a(D(2027, 5, 26), ['5_dias']), ['2_dias'])
+        self.assertEqual(a(D(2027, 5, 29), ['5_dias', '2_dias']), ['vencida'])
+        self.assertEqual(a(D(2027, 5, 31), ['5_dias', '2_dias', 'vencida']), [])
 
 
 if __name__ == '__main__':

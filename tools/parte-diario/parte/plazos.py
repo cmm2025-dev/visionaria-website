@@ -6,8 +6,10 @@ lo usan el libro de comunicaciones, los hechos e instrucciones y el panel.
 
 - Día hábil: lunes a viernes sin feriados (Bases). Días corridos: todos.
 - El día del hecho no se cuenta: 3 días hábiles desde un jueves vencen el martes siguiente.
-- Semáforo (ES-002 §3.8), en días corridos que faltan: verde con más de 5, amarillo entre 5 y 2, rojo con menos de 2,
-  vencido si ya pasó. Alertas a 5 y a 2 días, y al vencer.
+- La fecha límite sigue siempre al contrato y al DS: días corridos o hábiles según diga cada cláusula.
+- Semáforo y alertas (ES-002 §3.8) son un criterio interno operativo, y cuentan **días hábiles** que faltan (decisión
+  de la Dirección, 25-12-2026): verde con más de 5, amarillo entre 5 y 2, rojo con menos de 2, vencido si ya pasó.
+  Alertas a 5 y a 2 días hábiles, y al vencer.
 - Si la fecha límite cae en un año sin feriados cargados (hoy, 2028), el resultado lo dice: el plazo en días hábiles
   puede estar adelantado.
 
@@ -158,13 +160,25 @@ def calcular(definicion, gatillo, feriados, evento=None, fijada=None):
     return {'limite': limite, 'limite_hora': limite_hora, 'interno': interno, 'notas': notas}
 
 
-def semaforo(limite, hoy, cerrado=False):
-    """'cerrado', 'vencido', 'rojo' (menos de 2 días), 'amarillo' (entre 5 y 2), o 'verde' (más de 5)."""
+def habiles_restantes(hoy, limite, feriados):
+    """Días hábiles que faltan: los que hay después de hoy hasta la fecha límite, ella incluida. Vence hoy: 0. Ya pasó: -1."""
+    if limite < hoy:
+        return -1
+    n, d = 0, hoy
+    while d < limite:
+        d += datetime.timedelta(days=1)
+        if feriados.habil(d):
+            n += 1
+    return n
+
+
+def semaforo(limite, hoy, feriados, cerrado=False):
+    """'cerrado', 'vencido', 'rojo' (menos de 2 días hábiles), 'amarillo' (entre 5 y 2), o 'verde' (más de 5)."""
     if cerrado:
         return 'cerrado'
     if limite is None:
         return 'sin_plazo'
-    dias = (limite - hoy).days
+    dias = habiles_restantes(hoy, limite, feriados)
     if dias < 0:
         return 'vencido'
     if dias < UMBRAL_ROJO:
@@ -174,13 +188,13 @@ def semaforo(limite, hoy, cerrado=False):
     return 'verde'
 
 
-def alertas_debidas(limite, hoy, enviadas=()):
-    """Las alertas que corresponde enviar hoy y no se han enviado: '5_dias', '2_dias', 'vencida'.
+def alertas_debidas(limite, hoy, feriados, enviadas=()):
+    """Las alertas que corresponde enviar hoy y no se han enviado: '5_dias', '2_dias' (hábiles), 'vencida'.
 
     Se envía cada una una sola vez; si el servicio estuvo detenido, al volver envía solo la más urgente que falte."""
     if limite is None:
         return []
-    dias = (limite - hoy).days
+    dias = habiles_restantes(hoy, limite, feriados)
     pendientes = []
     if dias < 0:
         pendientes.append('vencida')

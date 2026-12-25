@@ -84,7 +84,7 @@ Base: ES-002 §3 y ES-001 §7. Es la entrega más grande; se divide así:
 
 | Fase | Contenido | Estado |
 |---|---|---|
-| E2.1 | **Motor de plazos:** fecha límite de cada tipo de plazo de `plazos.json` (días hábiles y corridos, «antes de», inmediato, fijado por el documento, mensual, estado de pago siguiente), feriados, semáforo y alertas a 5 y 2 días. Pruebas unitarias | ✅ 25-12-2026 |
+| E2.1 | **Motor de plazos:** fecha límite de cada tipo de plazo de `plazos.json` (días hábiles y corridos, «antes de», inmediato, fijado por el documento, mensual, estado de pago siguiente), feriados, semáforo y alertas a 5 y 2 días hábiles (criterio interno). Pruebas unitarias | ✅ 25-12-2026 |
 | E2.2 | **Libro en el servicio:** tablas `comunicaciones`, `com_documentos`, `com_eventos`, `plazos` y `feriados`; folios `CAR-CL-`, `CAR-INT-`, `CAR-EXT-` y `COAR-<n>` correlativos sin huecos; huella SHA-256 y hora del servidor; estados y «Vencida» automática; correcciones como folio nuevo que cita al anterior | ⏳ |
 | E2.3 | **Cola de correspondencia:** `_Colas/Correspondencia/` recibe `.eml` y `.msg` enviados y recibidos, que se registran con folio, huella y fecha de efecto (cl. 36.1). Feriados leídos de `CAR-01-RG-001` (hoja «Feriados») | ⛔ registro maestro en Operaciones |
 | E2.4 | **Intranet «Comunicaciones»** (solo `gestion`): libro, plazos con semáforo, búsqueda, ficha del folio y alta o cambio de estado, que viajan al servicio por la cola | ⏳ |
@@ -178,7 +178,8 @@ Una línea por avance, la más reciente arriba. Incluye lo hecho, lo probado y l
 
 | Fecha | Fase | Avance |
 |---|---|---|
-| 25-12-2026 | E2.1 | Motor de plazos terminado (`tools/parte-diario/parte/plazos.py`): los 24 plazos del contrato, días hábiles y corridos, «antes de», inmediato con hora, fijado por el documento, mensual y estado de pago siguiente; reglas internas (aviso en 24 o 48 horas, antecedentes en 15 días, alerta 2 días antes); semáforo y alertas a 5 y 2 días, una sola vez. 17 pruebas nuevas en verde (27 con las de correo). Feriados por ahora en `proyecto.json` («feriados»); avisa si la fecha cae en un año sin feriados cargados. Supuesto: el semáforo y las alertas cuentan días corridos que faltan |
+| 25-12-2026 | E2.1 | Decisión de la Dirección: la fecha límite sigue siempre al contrato y al DS (días corridos o hábiles según cada cláusula); el semáforo y las alertas internas a 5 y 2 días cuentan **días hábiles**. Ajustado y probado (18 pruebas del motor en verde) |
+| 25-12-2026 | E2.1 | Motor de plazos terminado (`tools/parte-diario/parte/plazos.py`): los 24 plazos del contrato, días hábiles y corridos, «antes de», inmediato con hora, fijado por el documento, mensual y estado de pago siguiente; reglas internas (aviso en 24 o 48 horas, antecedentes en 15 días, alerta 2 días antes); semáforo y alertas a 5 y 2 días, una sola vez. 17 pruebas nuevas en verde (27 con las de correo). Feriados por ahora en `proyecto.json` («feriados»); avisa si la fecha cae en un año sin feriados cargados. |
 | 25-12-2026 | — | Roadmap por fases y bitácora creados |
 | 25-12-2026 | E1.5 | E1 publicado en `main` (`ceac6db`). Vercel despliega Production |
 | 25-12-2026 | E1.4 | Raíz de CAR por id de Dropbox (`COAR-Gestion`); nada guarda el nombre de la carpeta; 82 pruebas en verde |
