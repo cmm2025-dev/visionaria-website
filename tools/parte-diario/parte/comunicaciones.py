@@ -165,8 +165,10 @@ def _siguiente_numero(conn, serie):
     return conn.execute('UPDATE com_series SET ultimo = ultimo + 1 WHERE serie=%s RETURNING ultimo', (serie,)).fetchone()['ultimo']
 
 
-def registrar(conn, s, por, origen='intranet', cfg=None):
-    """Crea un folio desde una solicitud validada. Devuelve el folio. No hace commit (lo hace quien llama)."""
+def registrar(conn, s, por, origen='intranet', cfg=None, estado_inicial=None):
+    """Crea un folio desde una solicitud validada. Devuelve el folio. No hace commit (lo hace quien llama).
+    estado_inicial: solo para la correspondencia, que registra lo que ya ocurrió (una carta ya enviada entra «Enviada»,
+    con la fecha de efecto en el detalle)."""
     cfg = cfg or config()
     if s.get('id') and conn.execute('SELECT folio FROM comunicaciones WHERE solicitud_id=%s', (s['id'],)).fetchone():
         return conn.execute('SELECT folio FROM comunicaciones WHERE solicitud_id=%s', (s['id'],)).fetchone()['folio']
@@ -197,15 +199,28 @@ def registrar(conn, s, por, origen='intranet', cfg=None):
         numero = _siguiente_numero(conn, serie)
         folio = '%s-%s-%04d' % (cfg['codigo'], serie, numero)
     tema = _texto(s.get('tema'), 'tema', 120)
+    relaciones = dict(s.get('relaciones')) if isinstance(s.get('relaciones'), dict) else {}
+    if correo.codificacion():
+        # Asunto de Costa Arauco (ES-003 §3.5): tema del catálogo, descripción y, en lo propio, el folio al final.
+        canon = correo.tema_del_catalogo(tema)
+        if canon is None:
+            relaciones['revisar_tema'] = tema
+            canon = 'Otro'
+        descripcion = _texto(s.get('descripcion'), 'descripción', 200, obligatorio=False)
+        asunto = correo.asunto(tipo, canon, descripcion, folio if serie in SERIE_DE_TIPO.values() else None,
+                               fecha=hoy_chile())
+        tema = canon
+    else:
+        asunto, tema = correo.asunto(tipo, tema), correo.tema_normalizado(tema)
     plazo_guardado, limite, limite_hora, notas = _plazo(s.get('plazo'), cfg['feriados'])
     fila = {
         'folio': folio, 'serie': serie, 'numero': numero, 'sentido': sentido, 'tipo': tipo,
         # El asunto sigue la regla 15 de la Sala, armado por correo.py con el prefijo del proyecto.
-        'asunto': correo.asunto(tipo, tema), 'tema': correo.tema_normalizado(tema),
+        'asunto': asunto, 'tema': tema,
         'remitente': _texto(s.get('remitente'), 'remitente', 200, obligatorio=False),
         'destinatarios': _lista(s.get('destinatarios'), 'destinatarios'), 'copias': _lista(s.get('copias'), 'copias'),
         'clausula': _texto(s.get('clausula'), 'cláusula', 200, obligatorio=False),
-        'relaciones': s.get('relaciones') if isinstance(s.get('relaciones'), dict) else {},
+        'relaciones': relaciones,
         'decision_mayor': bool(s.get('decision_mayor')),
         'plazo': plazo_guardado, 'limite': limite, 'limite_hora': limite_hora, 'plazo_notas': notas,
         'responsable': _texto(s.get('responsable'), 'responsable', 200, obligatorio=False),
@@ -217,7 +232,13 @@ def registrar(conn, s, por, origen='intranet', cfg=None):
     conn.execute('INSERT INTO comunicaciones (%s, huella) VALUES (%s)' % (', '.join(CAMPOS_FOLIO), ', '.join(['%s'] * (len(CAMPOS_FOLIO) + 1))),
                  [Jsonb(fila[k]) if k in ('destinatarios', 'copias', 'relaciones', 'plazo_notas') or (k == 'plazo' and fila[k]) else fila[k]
                   for k in CAMPOS_FOLIO] + [fila['huella']])
-    _evento(conn, folio, 'estado', ESTADOS[sentido][0], {}, por, None)
+    if estado_inicial:
+        estado, detalle = estado_inicial
+        if origen != 'correspondencia' or estado not in ESTADOS[sentido]:
+            raise LibroError('Estado inicial no permitido: %s.' % estado)
+        _evento(conn, folio, 'estado', estado, detalle, por, None)
+    else:
+        _evento(conn, folio, 'estado', ESTADOS[sentido][0], {}, por, None)
     if corrige:
         _evento(conn, corrige, 'correccion', None, {'folio': folio}, por, None)
     return folio
@@ -310,7 +331,7 @@ def limite_vigente(conn, folio, limite, limite_hora=None):
 
 
 def abiertos_con_plazo(conn):
-    filas = conn.execute('SELECT folio, asunto, limite, limite_hora, plazo, responsable FROM comunicaciones '
+    filas = conn.execute('SELECT folio, asunto, tema, limite, limite_hora, plazo, responsable FROM comunicaciones '
                          'WHERE limite IS NOT NULL ORDER BY folio').fetchall()
     corregidos = {r['folio'] for r in conn.execute("SELECT folio FROM com_eventos WHERE clase='correccion'").fetchall()}
     out = []
@@ -377,7 +398,14 @@ def alertas(conn, hoy=None, cfg=None):
             resultado = None
             if correo.proyecto() is not None:
                 try:
-                    resultado = correo.enviar(conn, 'INT', 'PLAZO %s %s' % (f['folio'], que), correo.destinatarios('plazos'), texto, 'plazo:' + f['folio'])
+                    if correo.codificacion():
+                        # §3.5: el aviso es INT, con el tema del folio que avisa y su folio al final.
+                        desc = {'5_dias': 'Aviso de plazo: vence en 5 días hábiles', '2_dias': 'Aviso de plazo: vence en 2 días hábiles',
+                                'vencida': 'Aviso de plazo: vencido'}[alerta]
+                        resultado = correo.enviar(conn, 'INT', f['tema'], correo.destinatarios('plazos'), texto, 'plazo:' + f['folio'],
+                                                  descripcion=desc, folio=f['folio'] if not f['folio'].startswith('COAR-') else None)
+                    else:
+                        resultado = correo.enviar(conn, 'INT', 'PLAZO %s %s' % (f['folio'], que), correo.destinatarios('plazos'), texto, 'plazo:' + f['folio'])
                 except Exception:
                     conn.rollback()
                     log.exception('No se pudo enviar la alerta de %s.', f['folio'])
@@ -502,6 +530,8 @@ def pasada(dbx, conn):
     if not cfg['cola']:
         return
     ingestar(dbx, conn, cfg)
+    from . import correspondencia
+    correspondencia.pasada(dbx, conn)
     for folio, antes, ahora_ in recalcular_plazos(conn, cfg):
         log.info('Libro: el plazo de %s pasa del %s al %s (tabla de feriados vigente).', folio, antes, ahora_)
     marcadas = marcar_vencidas(conn)

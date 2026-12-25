@@ -163,3 +163,41 @@ class UnaSolaFuente(unittest.TestCase):
 
 if __name__ == '__main__':
     unittest.main()
+
+
+class CodificacionCostaArauco(unittest.TestCase):
+    """Asunto de Costa Arauco (CAR-01-ES-003 §3.5): contrato según la fecha, tema del catálogo, descripción y folio."""
+    def setUp(self):
+        import datetime
+        with open(os.path.join(os.path.dirname(__file__), '..', 'ejemplos', 'costa-arauco', 'proyecto.json'), encoding='utf-8') as fh:
+            con_proyecto(json.load(fh))
+        self.D = datetime.date
+
+    def tearDown(self):
+        correo.proyecto.cache_clear()
+
+    def test_ejemplos_del_traspaso(self):
+        D = self.D
+        self.assertEqual(correo.asunto('CL', 'Seguros', 'Entrega de pólizas, cl. 19.2', 'CAR-CL-0002', D(2027, 1, 4)),
+                         '[SCCA 04-DS150][Costa Arauco][CL][Seguros] Entrega de pólizas, cl. 19.2 · CAR-CL-0002')
+        self.assertEqual(correo.asunto('EXT', 'energia', 'Solicitud de empalme R160-18', 'CAR-EXT-0004', D(2027, 1, 4)),
+                         '[SCCA 04-DS150][Costa Arauco][EXT][Energía] Solicitud de empalme R160-18 · CAR-EXT-0004')
+        self.assertEqual(correo.asunto('INT', 'Clima', 'Detención R160-05 por viento, 14-06-2027', fecha=D(2027, 6, 14)),
+                         '[SCCA 04-DS150][Costa Arauco][INT][Clima] Detención R160-05 por viento, 14-06-2027')
+
+    def test_contrato_cambia_con_la_firma(self):
+        self.assertTrue(correo.asunto('CL', 'Contrato', 'X', fecha=self.D(2026, 12, 27)).startswith('[GGCA-037/26]'))
+        self.assertTrue(correo.asunto('CL', 'Contrato', 'X', fecha=self.D(2026, 12, 28)).startswith('[SCCA 04-DS150]'))
+
+    def test_tema_fuera_del_catalogo_va_como_otro(self):
+        self.assertEqual(correo.asunto('INT', 'FALLA ENTRADA', fecha=self.D(2027, 1, 4)), '[SCCA 04-DS150][Costa Arauco][INT][Otro] FALLA ENTRADA')
+
+    def test_el_folio_no_se_recorta(self):
+        a = correo.asunto('CL', 'Contrato', 'larga ' * 60, 'CAR-CL-0001', self.D(2027, 1, 4))
+        self.assertTrue(len(a) <= 160 and a.endswith(' · CAR-CL-0001'), a)
+
+    def test_leer_asunto(self):
+        r = correo.leer_asunto('RE: RV: [SCCA 04-DS150][Costa Arauco][CL][Subcontratos] Respuesta, Ref. GGCA-072/26 · CAR-CL-0003')
+        self.assertEqual((r['tipo'], r['tema'], r['descripcion'], r['folio']), ('CL', 'Subcontratos', 'Respuesta, Ref. GGCA-072/26', 'CAR-CL-0003'))
+        self.assertFalse(correo.leer_asunto('[SCCA 04-DS150][Costa Arauco][CL][Varios] algo')['tema_valido'])
+        self.assertIsNone(correo.leer_asunto('RE: [Suscripción del contrato · autorización de subcontratistas]'))   # el real de COAR

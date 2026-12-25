@@ -26,6 +26,9 @@ PROYECTO = {
     # Datos de prueba, no la tabla oficial.
     'feriados': ['2027-05-21'],
 }
+with open(os.path.join(os.path.dirname(__file__), '..', 'ejemplos', 'costa-arauco', 'proyecto.json'), encoding='utf-8') as _fh:
+    PROYECTO['asunto'] = json.load(_fh)['asunto']          # codificación del asunto de CAR (ES-003 §3.5)
+    PROYECTO['asunto_max'] = 160
 ADMIN, DIRECTOR, JP = 'admin.prueba@visionaria.cl', 'director.prueba@visionaria.cl', 'jp.prueba@visionaria.cl'
 CLAVE = b'k' * 40
 
@@ -93,10 +96,19 @@ class Folios(Base):
             self.reg(sentido='entrante', tipo='CL', folio_coar='GGCA-072/26')
         self.conn.rollback()
 
-    def test_asunto_con_el_prefijo_del_contrato(self):
-        f = self.reg(tema='Aviso de hecho')
-        a = self.conn.execute('SELECT asunto FROM comunicaciones WHERE folio=%s', (f,)).fetchone()['asunto']
-        self.assertEqual(a, '[SCCA 04-DS150][Costa Arauco][CL][AVISO DE HECHO]')
+    def test_asunto_con_la_codificacion_del_proyecto(self):
+        from unittest import mock
+        with mock.patch.object(self.L, 'hoy_chile', return_value=datetime.date(2027, 1, 5)):
+            f = self.reg(tema='subcontratos', descripcion='Respuesta, Ref. GGCA-072/26')
+            g = self.reg(tema='Aviso de hecho', descripcion='Lluvia en R160-05')          # fuera del catálogo
+        c = self.conn.execute('SELECT asunto, tema FROM comunicaciones WHERE folio=%s', (f,)).fetchone()
+        self.assertEqual((c['asunto'], c['tema']), ('[SCCA 04-DS150][Costa Arauco][CL][Subcontratos] Respuesta, Ref. GGCA-072/26 · %s' % f, 'Subcontratos'))
+        c = self.conn.execute('SELECT asunto, tema, relaciones FROM comunicaciones WHERE folio=%s', (g,)).fetchone()
+        self.assertEqual(c['asunto'], '[SCCA 04-DS150][Costa Arauco][CL][Otro] Lluvia en R160-05 · %s' % g)   # el tema original queda en relaciones
+        self.assertEqual((c['tema'], c['relaciones']['revisar_tema']), ('Otro', 'Aviso de hecho'))
+        with mock.patch.object(self.L, 'hoy_chile', return_value=datetime.date(2026, 12, 26)):
+            h = self.reg(tema='Contrato', descripcion='Antes de la firma')
+        self.assertTrue(self.conn.execute('SELECT asunto FROM comunicaciones WHERE folio=%s', (h,)).fetchone()['asunto'].startswith('[GGCA-037/26]'))
 
     def test_la_misma_solicitud_no_crea_dos_folios(self):
         s = {'sentido': 'interno', 'tipo': 'INT', 'tema': 'Una vez', 'id': 'sol-00000001'}
@@ -206,7 +218,7 @@ class Plazos(Base):
         correos = self.conn.execute("SELECT tipo, asunto, para, estado FROM correos WHERE evento=%s ORDER BY id", ('plazo:' + f,)).fetchall()
         self.assertEqual(len(correos), 2)
         self.assertTrue(all(c['tipo'] == 'INT' and c['para'] == ['admin.prueba@visionaria.cl'] for c in correos))
-        self.assertIn('[INT][PLAZO %s VENCE EN 5 DIAS HABILES]' % f, correos[0]['asunto'])
+        self.assertTrue(correos[0]['asunto'].endswith('[Costa Arauco][INT][Otro] Aviso de plazo: vence en 5 días hábiles · %s' % f), correos[0]['asunto'])
 
 
     def test_cambio_de_feriados_recalcula_con_un_evento_sin_tocar_el_folio(self):

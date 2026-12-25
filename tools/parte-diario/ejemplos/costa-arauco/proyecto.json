@@ -2,7 +2,7 @@
   "licitacion": "SCCA 04-DS150",
   "nombre": "Costa Arauco",
   "codigo": "CAR",
-  "asunto_max": 120,
+  "asunto_max": 160,
   "dominios_internos": [
     "visionaria.cl"
   ],
@@ -63,7 +63,19 @@
     ],
     "administrador": [
       "iandaur@visionaria.cl"
-    ]
+    ],
+    "correspondencia": {
+      "carpeta": "/CAR/Entrada/Correspondencia",
+      "dominios_propios": [
+        "visionaria.cl"
+      ],
+      "dominios_cl": [
+        "costarauco.cl",
+        "globalvia.com",
+        "mop.gov.cl",
+        "applus.com"
+      ]
+    }
   },
   "entrada": {
     "estado": "/CAR/Nucleo/Estado",
@@ -80,5 +92,48 @@
       "Peajes LPR": "LPR",
       "CPD y centros de monitoreo": "CPD"
     }
+  },
+  "asunto": {
+    "contrato": [
+      {
+        "valor": "GGCA-037/26",
+        "hasta": "2026-12-27"
+      },
+      {
+        "valor": "SCCA 04-DS150",
+        "desde": "2026-12-28"
+      }
+    ],
+    "temas": [
+      "Contrato",
+      "Garantías",
+      "Seguros",
+      "Cronograma",
+      "Estado de pago",
+      "Personal",
+      "Subcontratos",
+      "Prevención",
+      "Incidente",
+      "Señalización",
+      "Clima",
+      "Ingeniería",
+      "Permisos",
+      "Energía",
+      "Fibra",
+      "Centros",
+      "Adquisiciones",
+      "Calidad",
+      "Multa",
+      "Reclamo",
+      "Otro"
+    ],
+    "regex_asunto": "^\\[(GGCA-037/26|SCCA 04-DS150)\\]\\[Costa Arauco\\]\\[(INT|CL|EXT)\\]\\[([^\\]]+)\\]\\s*(.*?)(?:\\s*·\\s*(CAR-(?:CL|INT|EXT)-\\d{4}))?\\s*$",
+    "prefijos_respuesta": [
+      "RE:",
+      "RV:",
+      "FW:",
+      "FWD:",
+      "TR:"
+    ]
   }
 }
