@@ -182,6 +182,17 @@ estado, plazo vigente, semáforo en días hábiles, historia y documentos, y el 
 muestra solo a gestión y deja cada alta, cambio de estado o nota como una solicitud firmada en `libro.cola`; el servicio
 la aplica o la rechaza en su ciclo. El servicio nunca expone la base.
 
+### Expedientes, libro importado y estado de pago
+
+- **Expediente:** se pide desde «Comunicaciones» (por folio o por tema). El servicio lo arma en `libro.expedientes`
+  (`/CAR/Salida/Expedientes`): `indice.html`, `indice.pdf` (con LibreOffice), `huellas.txt` y `documentos/` con la copia
+  de cada documento. Nada se mueve ni se modifica.
+- **Libro llevado fuera del sistema:** `entrada.libro` de `proyecto.json` (carpeta y prefijo; un solo archivo vigente).
+  Columnas: Folio · Sentido · Tipo · Tema · Descripción · Remitente · Destinatarios · Fecha del documento · Fecha de
+  efecto · Estado · Fecha límite · Base del plazo · Cláusula · Responsable · N° de COAR. Cada versión se lee una vez; o
+  entra completa o no entra ninguna fila (y se avisa a `fallas`).
+- **Estado de pago:** el primer día hábil de cada mes, aviso a `hechos` con los hechos del mes anterior.
+
 ### Hechos e instrucciones
 
 Con el bloque `hechos` de `proyecto.json` (cola y tipos) y el rol `destinatarios.hechos`, el servicio lee en cada pasada

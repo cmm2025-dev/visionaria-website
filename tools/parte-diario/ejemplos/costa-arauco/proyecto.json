@@ -79,7 +79,8 @@
         "mop.gov.cl",
         "applus.com"
       ]
-    }
+    },
+    "expedientes": "/CAR/Salida/Expedientes"
   },
   "entrada": {
     "estado": "/CAR/Nucleo/Estado",
@@ -95,6 +96,10 @@
       "Ruta 160": "R160",
       "Peajes LPR": "LPR",
       "CPD y centros de monitoreo": "CPD"
+    },
+    "libro": {
+      "carpeta": "/CAR/Entrada/Libro de comunicaciones",
+      "prefijo": "CAR-09-RG-001_Libro_importado_"
     }
   },
   "asunto": {

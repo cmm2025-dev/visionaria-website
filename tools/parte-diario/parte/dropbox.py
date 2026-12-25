@@ -215,5 +215,17 @@ class Dropbox:
             entradas += r['entries']
         return entradas
 
+    def copiar(self, origen, destino):
+        """Copia dentro de Dropbox (sin descargar): el origen solo se lee, el destino se escribe."""
+        self.vigilar(origen)
+        self.vigilar(destino, escritura=True)
+
+        def ir():
+            datos, _ = self._pedir('https://api.dropboxapi.com/2/files/copy_v2',
+                                   json.dumps({'from_path': self.resolver(origen), 'to_path': self.resolver(destino), 'autorename': False}).encode(),
+                                   self._cabeceras({'Content-Type': 'application/json'}))
+            return json.loads(datos) if datos else {}
+        return self._con_reintento(ir)
+
     def mover(self, origen, destino):
         return self.rpc('files/move_v2', {'from_path': origen, 'to_path': destino, 'autorename': True})

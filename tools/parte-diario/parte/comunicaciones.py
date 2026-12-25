@@ -208,10 +208,11 @@ def _siguiente_numero(conn, serie):
     return conn.execute('UPDATE com_series SET ultimo = ultimo + 1 WHERE serie=%s RETURNING ultimo', (serie,)).fetchone()['ultimo']
 
 
-def registrar(conn, s, por, origen='intranet', cfg=None, estado_inicial=None):
+def registrar(conn, s, por, origen='intranet', cfg=None, estado_inicial=None, folio_fijo=None):
     """Crea un folio desde una solicitud validada. Devuelve el folio. No hace commit (lo hace quien llama).
     estado_inicial: solo para la correspondencia, que registra lo que ya ocurrió (una carta ya enviada entra «Enviada»,
-    con la fecha de efecto en el detalle)."""
+    con la fecha de efecto en el detalle), y para el libro importado, que llega con su estado.
+    folio_fijo: solo para el libro importado: el folio que ya tenía (la serie sigue desde el mayor)."""
     cfg = cfg or config()
     if s.get('id') and conn.execute('SELECT folio FROM comunicaciones WHERE solicitud_id=%s', (s['id'],)).fetchone():
         return conn.execute('SELECT folio FROM comunicaciones WHERE solicitud_id=%s', (s['id'],)).fetchone()['folio']
@@ -237,6 +238,16 @@ def registrar(conn, s, por, origen='intranet', cfg=None, estado_inicial=None):
         folio, serie, numero = 'COAR-' + codigo, 'COAR', None
         if conn.execute('SELECT 1 FROM comunicaciones WHERE folio=%s', (folio,)).fetchone():
             raise LibroError('Ya existe %s.' % folio)
+    elif folio_fijo:
+        if origen != 'importado':
+            raise LibroError('Solo el libro importado trae su folio.')
+        serie = SERIE_DE_TIPO[tipo]
+        numero = int(folio_fijo.rsplit('-', 1)[1])
+        folio = folio_fijo
+        if conn.execute('SELECT 1 FROM comunicaciones WHERE folio=%s', (folio,)).fetchone():
+            raise LibroError('Ya existe %s.' % folio)
+        conn.execute('INSERT INTO com_series (serie) VALUES (%s) ON CONFLICT (serie) DO NOTHING', (serie,))
+        conn.execute('UPDATE com_series SET ultimo = GREATEST(ultimo, %s) WHERE serie=%s', (numero, serie))
     else:
         serie = SERIE_DE_TIPO[tipo]
         numero = _siguiente_numero(conn, serie)
@@ -282,7 +293,7 @@ def registrar(conn, s, por, origen='intranet', cfg=None, estado_inicial=None):
                   for k in CAMPOS_FOLIO] + [fila['huella']])
     if estado_inicial:
         estado, detalle = estado_inicial
-        if origen != 'correspondencia' or estado not in ESTADOS[sentido]:
+        if origen not in ('correspondencia', 'importado') or estado not in ESTADOS[sentido]:
             raise LibroError('Estado inicial no permitido: %s.' % estado)
         _evento(conn, folio, 'estado', estado, detalle, por, None)
     else:
@@ -553,7 +564,7 @@ def resumen_libro(conn, cfg=None, hoy=None):
             'eventos': eventos, 'documentos': documentos, 'registro': registros.get(f['folio']),
         })
     solicitudes = [{**r, 'procesado_en': _iso(r['procesado_en'])} for r in conn.execute(
-        'SELECT id, accion, por, folio, estado, motivo, procesado_en FROM com_solicitudes ORDER BY procesado_en DESC LIMIT 200').fetchall()]
+        'SELECT id, accion, por, folio, estado, motivo, detalle, procesado_en FROM com_solicitudes ORDER BY procesado_en DESC LIMIT 200').fetchall()]
     meta = {
         'temas': list((correo.codificacion() or {}).get('temas') or []),
         'plazos': [{'id': p['id'], 'comunica': p.get('comunica'), 'gatillo': p.get('gatillo'), 'base': p.get('base'),
@@ -584,10 +595,14 @@ def verificar(conn):
                 problemas.append('%s: la huella del evento %s no coincide.' % (f['folio'], e['id']))
             anterior = e['huella']
     numeros = {}
-    for r in conn.execute("SELECT serie, numero FROM comunicaciones WHERE numero IS NOT NULL").fetchall():
+    # El libro importado trae sus números (puede tener huecos de antes del sistema); la serie sigue desde el mayor.
+    for r in conn.execute("SELECT serie, numero FROM comunicaciones WHERE numero IS NOT NULL AND origen <> 'importado'").fetchall():
         numeros.setdefault(r['serie'], []).append(r['numero'])
+    importados = {}
+    for r in conn.execute("SELECT serie, max(numero) AS n FROM comunicaciones WHERE origen = 'importado' AND numero IS NOT NULL GROUP BY serie").fetchall():
+        importados[r['serie']] = r['n']
     for serie, ns in numeros.items():
-        faltan = sorted(set(range(1, max(ns) + 1)) - set(ns))
+        faltan = sorted(set(range(importados.get(serie, 0) + 1, max(ns) + 1)) - set(ns))
         if faltan:
             problemas.append('Serie %s: faltan los números %s.' % (serie, ', '.join(map(str, faltan))))
     return problemas
@@ -613,7 +628,7 @@ def validar_solicitud(s, clave=None):
         return 'El servicio no tiene la clave para verificar solicitudes (PARTE_PANEL_TOKEN).'
     if not isinstance(s.get('firma'), str) or not hmac.compare_digest(s['firma'], firma(s, k)):
         return 'La firma de la solicitud no es válida.'
-    if s.get('accion') not in ('registrar', 'estado', 'nota'):
+    if s.get('accion') not in ('registrar', 'estado', 'nota', 'expediente'):
         return 'Acción desconocida.'
     if not isinstance(s.get('id'), str) or not re.fullmatch(r'[A-Za-z0-9-]{8,64}', s['id']):
         return 'Falta el identificador de la solicitud.'
@@ -622,8 +637,25 @@ def validar_solicitud(s, clave=None):
     return None
 
 
-def aplicar(conn, s, cfg=None):
+def aplicar(conn, s, cfg=None, dbx=None):
     """Aplica una solicitud ya validada. Devuelve el resultado para la Intranet."""
+    if s['accion'] == 'expediente':
+        from . import expediente
+        criterio = s.get('criterio') if isinstance(s.get('criterio'), dict) else {}
+        criterio = {k: str(criterio[k])[:120] for k in ('folio', 'tema', 'desde', 'hasta') if criterio.get(k)}
+        for k in ('desde', 'hasta'):
+            if criterio.get(k):
+                try:
+                    datetime.date.fromisoformat(criterio[k])
+                except ValueError:
+                    raise LibroError('La fecha «%s» del expediente no es válida.' % k)
+        if dbx is None:
+            raise LibroError('El expediente necesita Dropbox.')
+        try:
+            r = expediente.generar(conn, dbx, criterio, s['id'])
+        except expediente.ExpedienteError as e:
+            raise LibroError(str(e))
+        return {'estado': 'expediente', **r}
     if s['accion'] == 'registrar':
         folio = registrar(conn, {**(s.get('datos') or {}), 'id': s['id']}, s['por'], 'intranet', cfg)
         return {'estado': 'registrado', 'folio': folio}
@@ -656,7 +688,7 @@ def ingestar(dbx, conn, cfg=None):
             s, motivo = None, 'El archivo no es un JSON válido.'
         if not motivo:
             try:
-                resultado = aplicar(conn, s, cfg)
+                resultado = aplicar(conn, s, cfg, dbx)
                 conn.commit()
                 n += 1
             except LibroError as err:
@@ -669,10 +701,11 @@ def ingestar(dbx, conn, cfg=None):
         resultado['procesado'] = ahora().isoformat()
         # El resultado también queda en la base, para que la Intranet lo muestre (va en el resumen del panel).
         sid = s.get('id') if isinstance(s, dict) and isinstance(s.get('id'), str) and re.fullmatch(r'[A-Za-z0-9-]{8,64}', s['id']) else 'archivo:' + nombre[:80]
-        conn.execute('''INSERT INTO com_solicitudes (id, accion, por, folio, estado, motivo) VALUES (%s,%s,%s,%s,%s,%s)
+        conn.execute('''INSERT INTO com_solicitudes (id, accion, por, folio, estado, motivo, detalle) VALUES (%s,%s,%s,%s,%s,%s,%s)
                         ON CONFLICT (id) DO NOTHING''',
                      (sid, (s or {}).get('accion') if isinstance(s, dict) else None, str((s or {}).get('por') or '')[:200] if isinstance(s, dict) else None,
-                      resultado.get('folio'), resultado['estado'], resultado.get('motivo')))
+                      resultado.get('folio'), resultado['estado'], resultado.get('motivo'),
+                      Jsonb({k: resultado[k] for k in ('carpeta', 'folios', 'documentos') if k in resultado})))
         conn.commit()
         dbx.subir('%s/%s/%s.resultado.json' % (cfg['cola'], destino, nombre[:-5]),
                   json.dumps(resultado, ensure_ascii=False, indent=1).encode('utf-8'), 'overwrite', sobrescribir=True)
@@ -696,5 +729,7 @@ def pasada(dbx, conn):
     if marcadas:
         log.info('Libro: vencidas %s', ', '.join(marcadas))
     alertas(conn, cfg=cfg)
-    from . import hechos
+    from . import hechos, expediente
     hechos.pasada(dbx, conn)
+    expediente.importar(dbx, conn)
+    expediente.aviso_estado_de_pago(conn)

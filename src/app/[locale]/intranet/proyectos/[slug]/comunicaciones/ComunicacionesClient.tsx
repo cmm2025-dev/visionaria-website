@@ -247,6 +247,9 @@ export default function ComunicacionesClient({ locale, slug, nombre }: { locale:
 
             {seleccionado && <Ficha f={seleccionado} meta={libro.meta} email={email} slug={slug} onCerrar={() => setAbierto(null)} enviar={enviar} />}
 
+            <ExpedienteTema temas={libro.meta.temas.length ? libro.meta.temas : [...new Set(folios.map(f => f.tema))]}
+              enviar={(c, r) => enviar({ accion: 'expediente', criterio: c }, r)} />
+
             <Enviadas enviadas={enviadas} solicitudes={libro.solicitudes} />
           </div>
         )}
@@ -337,6 +340,14 @@ function Ficha({ f, meta, email, slug, onCerrar, enviar }: {
           </ul>
         </div>
       )}
+
+      <div>
+        <button type="button" onClick={() => enviar({ accion: 'expediente', criterio: { folio: f.folio } }, `Expediente de ${f.folio}`)}
+          className="inline-flex items-center gap-1.5 rounded-full px-4 py-2 border text-sm" style={{ borderColor: 'var(--border)' }}>
+          <FileText size={14} /> Armar expediente de este folio
+        </button>
+        <span className="text-xs text-slate-400 ml-3">Con los folios que lo corrigen o que comparten su hecho o instrucción, y copia de sus documentos, en Salida/Expedientes.</span>
+      </div>
 
       <div className="grid sm:grid-cols-2 gap-6">
         <form className="flex flex-col gap-2" onSubmit={async e => {
@@ -578,6 +589,33 @@ function Alta({ meta, folios, onCerrar, onEnviar }: { meta: LibroMeta; folios: L
   );
 }
 
+function ExpedienteTema({ temas, enviar }: { temas: string[]; enviar: (c: Record<string, unknown>, resumen: string) => Promise<boolean> }) {
+  const [tema, setTema] = useState(temas[0] ?? '');
+  const [desde, setDesde] = useState('');
+  const [hasta, setHasta] = useState('');
+  return (
+    <form className="rounded-xl border p-5 flex flex-wrap items-end gap-3" style={tarjeta} onSubmit={e => {
+      e.preventDefault();
+      if (tema) void enviar({ tema, desde: desde || undefined, hasta: hasta || undefined }, `Expediente del tema ${tema}${desde || hasta ? ` (${fecha(desde || null)} a ${fecha(hasta || null)})` : ''}`);
+    }}>
+      <div className="w-full">
+        <h3 className="text-sm font-semibold">Expediente por tema</h3>
+        <p className="text-xs text-slate-400">Para un hecho, una multa o un reclamo: el servicio arma en Salida/Expedientes un índice (HTML y PDF), las huellas y la copia de los documentos, sin mover nada.</p>
+      </div>
+      <Etiqueta>Tema
+        <select className={campo} style={estiloCampo} value={tema} onChange={e => setTema(e.target.value)}>{temas.map(t => <option key={t}>{t}</option>)}</select>
+      </Etiqueta>
+      <Etiqueta>Desde
+        <input type="date" className={campo} style={estiloCampo} value={desde} onChange={e => setDesde(e.target.value)} />
+      </Etiqueta>
+      <Etiqueta>Hasta
+        <input type="date" className={campo} style={estiloCampo} value={hasta} onChange={e => setHasta(e.target.value)} />
+      </Etiqueta>
+      <button type="submit" className="rounded-full px-4 py-2 border text-sm" style={{ borderColor: 'var(--border)' }}>Armar expediente</button>
+    </form>
+  );
+}
+
 function Enviadas({ enviadas, solicitudes }: { enviadas: Enviada[]; solicitudes: LibroSolicitud[] }) {
   if (!enviadas.length) return null;
   const resultado = (id: string) => solicitudes.find(s => s.id === id);
@@ -592,7 +630,8 @@ function Enviadas({ enviadas, solicitudes }: { enviadas: Enviada[]; solicitudes:
               <span className="text-slate-400 whitespace-nowrap">{fechaHora(e.enviada)}</span>
               <span>{e.resumen}</span>
               <span style={{ color: !r ? '#64748b' : r.estado === 'rechazado' ? '#ef4444' : '#22c55e' }}>
-                · {!r ? 'En cola: el servicio la aplica en su próximo ciclo' : r.estado === 'rechazado' ? `Rechazada: ${r.motivo ?? ''}` : r.estado === 'registrado' ? `Registrada como ${r.folio}` : 'Aplicada'}
+                · {!r ? 'En cola: el servicio la aplica en su próximo ciclo' : r.estado === 'rechazado' ? `Rechazada: ${r.motivo ?? ''}` : r.estado === 'registrado' ? `Registrada como ${r.folio}`
+                  : r.estado === 'expediente' ? `Listo en ${r.detalle?.carpeta ?? 'Salida/Expedientes'} (${r.detalle?.folios ?? 0} folios, ${r.detalle?.documentos ?? 0} documentos)` : 'Aplicada'}
               </span>
             </li>
           );

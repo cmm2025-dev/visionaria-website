@@ -501,6 +501,9 @@ async function paginaComunicaciones() {
   await page.click('tbody tr:nth-child(3)');
   ver('una entrante sin codificación se marca para revisar', (await page.textContent('body')).includes('debe revisar su tipo y su tema'));
   ver('el origen MOP muestra las dos fechas y la falta de copia', (await page.textContent('body')).includes('comunicado por COAR el 24-12-2026') && (await page.textContent('body')).includes('Sin copia: el Administrador la pide a COAR'));
+  await page.click('text=Armar expediente de este folio');
+  await page.waitForTimeout(500);
+  ver('el expediente de un folio se pide por la cola', JSON.stringify(enviadas.at(-1)) === JSON.stringify({ accion: 'expediente', criterio: { folio: 'COAR-GGCA-072/26' } }), JSON.stringify(enviadas.at(-1)));
   ver('el documento abre por el servidor (raíz por id)', (await page.getAttribute('a[href*="/foto?ruta="]', 'href'))?.includes(encodeURIComponent('/CAR/Entrada/Correspondencia/correo.msg')));
   await page.click('text=Registrar comunicación');
   await page.selectOption('form select >> nth=0', 'entrante');
@@ -513,11 +516,33 @@ async function paginaComunicaciones() {
   await fechasMop.nth(1).fill('2027-01-06');
   await page.click('text=Enviar al libro');
   await page.waitForTimeout(500);
-  ver('el alta envía sentido, tipo, tema y número de COAR', enviadas[1]?.accion === 'registrar' && enviadas[1].datos.sentido === 'entrante' && enviadas[1].datos.tipo === 'CL'
-    && enviadas[1].datos.tema === 'Contrato' && enviadas[1].datos.folio_coar === 'GGCA-080/27', JSON.stringify(enviadas[1]));
-  ver('con su origen MOP', JSON.stringify(enviadas[1]?.datos.origen_mop) === JSON.stringify({ tipo: 'Anotación en el libro de explotación', numero: 'ANOT-45', fecha_acto: '2027-01-04', fecha_comunicacion_coar: '2027-01-06', medio: 'En mano', copia: 'Sin copia' }), JSON.stringify(enviadas[1]?.datos));
+  const alta = enviadas.find(e => e.accion === 'registrar');
+  ver('el alta envía sentido, tipo, tema y número de COAR', alta?.accion === 'registrar' && alta.datos.sentido === 'entrante' && alta.datos.tipo === 'CL'
+    && alta.datos.tema === 'Contrato' && alta.datos.folio_coar === 'GGCA-080/27', JSON.stringify(alta));
+  ver('con su origen MOP', JSON.stringify(alta?.datos.origen_mop) === JSON.stringify({ tipo: 'Anotación en el libro de explotación', numero: 'ANOT-45', fecha_acto: '2027-01-04', fecha_comunicacion_coar: '2027-01-06', medio: 'En mano', copia: 'Sin copia' }), JSON.stringify(alta?.datos));
+  await page.selectOption('form:has-text("Expediente por tema") select', 'Seguros');
+  await page.click('text=Armar expediente >> nth=-1');
+  await page.waitForTimeout(500);
+  ver('el expediente por tema también', JSON.stringify(enviadas.at(-1)) === JSON.stringify({ accion: 'expediente', criterio: { tema: 'Seguros' } }), JSON.stringify(enviadas.at(-1)));
   ver('sin errores de JavaScript en la página', errores.length === 0, errores.join(' | '));
   await page.screenshot({ path: process.env.CAPTURA_COMUNICACIONES ?? '/dev/null', fullPage: true }).catch(() => {});
+
+  console.log('Panel: plazos, hechos e instrucciones (E2.7)');
+  await ctx.route('**/api/intranet/panel?p=costa-arauco', route => route.fulfill({ json: {
+    snapshot: { generado: new Date().toISOString(), comunas: [], registros: [] }, puntos: [], telefonos: [],
+    libro: { cuenta: { vencido: 1, rojo: 2, amarillo: 0, verde: 4 }, hoy: '2027-02-10',
+      plazos: [{ folio: 'CAR-CL-0009', tipo: 'CL', tema: 'Seguros', limite: '2027-02-09', semaforo: 'vencido', habiles: -1, nota: null }],
+      hechos: [{ folio: 'CAR-INT-0004', tipo: 'Clima', inicio: '2027-01-15', dias: 26, vence: '2027-02-14', abierto: true }],
+      instrucciones: [{ folio: 'COAR-SN-20270201-abc', quien: 'COAR', forma: 'verbal', limite: '2027-02-12', semaforo: 'amarillo', habiles: 2 }],
+      actosMop: [{ folio: 'COAR-GGCA-100/27', tipo: 'Resolución', fecha_acto: '2027-02-01', fecha_comunicacion: '2027-02-05', limite: null, semaforo: 'sin_plazo', falta_vencimiento: true }] },
+  } }));
+  await page.goto(BASE + '/es/intranet/proyectos/costa-arauco/panel', { waitUntil: 'networkidle' });
+  await page.waitForTimeout(1500);
+  const panelTexto = await page.textContent('body');
+  ver('el panel cuenta los plazos por semáforo', panelTexto.includes('Plazos, hechos e instrucciones') && panelTexto.includes('Menos de 2 días hábiles'));
+  ver('muestra el hecho frente al día 30', panelTexto.includes('Día 26 de 30 · vence el 14-02-2027'));
+  ver('la instrucción verbal y el acto del MOP con sus dos fechas', panelTexto.includes('COAR · verbal') && panelTexto.includes('01-02-2027') && panelTexto.includes('05-02-2027') && panelTexto.includes('Falta el vencimiento para COAR'));
+  ver('sin errores de JavaScript en el panel', errores.length === 0, errores.join(' | '));
   await browser.close();
 }
 

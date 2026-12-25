@@ -24,7 +24,7 @@ export function firmaSolicitud(solicitud: Record<string, unknown>, clave: string
   return createHmac('sha256', clave).update(`libro:${canonico(cuerpo)}`, 'utf8').digest('hex');
 }
 
-export type Accion = 'registrar' | 'estado' | 'nota';
+export type Accion = 'registrar' | 'estado' | 'nota' | 'expediente';
 
 const SENTIDOS = ['entrante', 'saliente', 'interno'];
 const TIPOS = ['INT', 'CL', 'EXT'];
@@ -120,6 +120,20 @@ export function cuerpoSolicitud(entrada: Record<string, unknown>): Record<string
       if (v) d[k] = v;
     }
     return { accion, folio: texto(entrada.folio, 'folio', 60, true), nuevo: texto(entrada.nuevo, 'estado', 60, true), detalle: d };
+  }
+  if (accion === 'expediente') {
+    const c = (entrada.criterio ?? {}) as Record<string, unknown>;
+    const criterio: Record<string, unknown> = {};
+    const folio = texto(c.folio, 'folio', 60), tema = texto(c.tema, 'tema', 120);
+    if (!folio === !tema) throw new Error('El expediente se pide por un folio o por un tema.');
+    if (folio) criterio.folio = folio;
+    if (tema) criterio.tema = tema;
+    for (const k of ['desde', 'hasta'] as const) {
+      const v = texto(c[k], k, 10);
+      if (v && !FECHA.test(v)) throw new Error(`La fecha «${k}» no es válida.`);
+      if (v) criterio[k] = v;
+    }
+    return { accion, criterio };
   }
   if (accion === 'nota') {
     return { accion, folio: texto(entrada.folio, 'folio', 60, true), texto: texto(entrada.texto, 'nota', 2000, true) };

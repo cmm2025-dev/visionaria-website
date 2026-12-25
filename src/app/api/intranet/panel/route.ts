@@ -7,6 +7,7 @@ import { getPanelSnapshot } from '@/lib/panelStore';
 import { listarLatidos } from '@/lib/latidos';
 import { esCuentaExterna } from '@/lib/evidenciasAuth';
 import { estadoEvidencias } from '@/lib/estadoNucleo';
+import { resumenLibroPanel } from '@/lib/libroPanel';
 
 export const runtime = 'nodejs';
 
@@ -38,9 +39,11 @@ export async function GET(req: NextRequest) {
   try {
     // The phones' heartbeats are a side list: if they cannot be read the panel still shows the office summary.
     const [snapshot, telefonos, lista] = await Promise.all([getPanelSnapshot(project), listarLatidos(project).catch(() => []), puntos(project)]);
-    // The libro de comunicaciones has its own page («Comunicaciones»); the panel does not carry it.
+    // The libro de comunicaciones has its own page («Comunicaciones»); the panel only shows deadlines, open facts,
+    // instructions and MOP acts, by folio and date, without their content (E2.7).
     const sinLibro = snapshot ? (({ libro: _libro, ...resto }) => (void _libro, resto))(snapshot) : snapshot;
-    return NextResponse.json({ snapshot: sinLibro, puntos: lista, telefonos }, { headers: { 'Cache-Control': 'no-store' } });
+    const libro = snapshot?.libro ? resumenLibroPanel(snapshot.libro) : null;
+    return NextResponse.json({ snapshot: sinLibro, puntos: lista, telefonos, libro }, { headers: { 'Cache-Control': 'no-store' } });
   } catch (error) {
     return NextResponse.json({ error: error instanceof Error ? error.message : 'panel unavailable' }, { status: 500 });
   }

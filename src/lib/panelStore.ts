@@ -114,7 +114,7 @@ export interface LibroRegistro {
   instruccion?: { quien: string; forma: string; numero: string | null; nombre: string | null; pide: string; plazo: string | null; recibida: string };
 }
 
-export interface LibroSolicitud { id: string; accion: string | null; por: string | null; folio: string | null; estado: string; motivo: string | null; procesado_en: string }
+export interface LibroSolicitud { id: string; accion: string | null; por: string | null; folio: string | null; estado: string; motivo: string | null; procesado_en: string; detalle?: { carpeta?: string; folios?: number; documentos?: number } | null }
 
 export interface LibroMeta {
   temas: string[];

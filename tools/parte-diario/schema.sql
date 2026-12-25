@@ -284,6 +284,15 @@ CREATE TABLE IF NOT EXISTS hecho_envios (
   resultado       text,
   PRIMARY KEY (hecho_id, aviso)
 );
+ALTER TABLE com_solicitudes ADD COLUMN IF NOT EXISTS detalle jsonb;    -- expediente: carpeta, folios, documentos
+-- Libro llevado fuera del sistema (E2.6): cada versión publicada de la planilla, una sola vez.
+CREATE TABLE IF NOT EXISTS com_importaciones (
+  content_hash    text PRIMARY KEY,
+  nombre          text NOT NULL,
+  resultado       text NOT NULL,
+  folios          jsonb NOT NULL DEFAULT '[]',
+  importado_en    timestamptz NOT NULL DEFAULT clock_timestamp()
+);
 CREATE OR REPLACE FUNCTION com_solo_agregar() RETURNS trigger LANGUAGE plpgsql AS $$
 BEGIN
   RAISE EXCEPTION 'El libro de comunicaciones es de solo agregar: % en % no está permitido.', TG_OP, TG_TABLE_NAME;
@@ -304,6 +313,8 @@ DROP TRIGGER IF EXISTS hechos_solo_agregar ON hechos;
 CREATE TRIGGER hechos_solo_agregar BEFORE UPDATE OR DELETE ON hechos FOR EACH ROW EXECUTE FUNCTION com_solo_agregar();
 DROP TRIGGER IF EXISTS hechos_sin_truncar ON hechos;
 CREATE TRIGGER hechos_sin_truncar BEFORE TRUNCATE ON hechos FOR EACH STATEMENT EXECUTE FUNCTION com_solo_agregar();
+DROP TRIGGER IF EXISTS com_importaciones_solo_agregar ON com_importaciones;
+CREATE TRIGGER com_importaciones_solo_agregar BEFORE UPDATE OR DELETE ON com_importaciones FOR EACH ROW EXECUTE FUNCTION com_solo_agregar();
 DROP TRIGGER IF EXISTS comunicaciones_sin_truncar ON comunicaciones;
 CREATE TRIGGER comunicaciones_sin_truncar BEFORE TRUNCATE ON comunicaciones FOR EACH STATEMENT EXECUTE FUNCTION com_solo_agregar();
 DROP TRIGGER IF EXISTS com_eventos_sin_truncar ON com_eventos;
