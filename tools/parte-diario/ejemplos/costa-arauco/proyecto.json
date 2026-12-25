@@ -62,5 +62,21 @@
     "administrador": [
       "iandaur@visionaria.cl"
     ]
+  },
+  "entrada": {
+    "estado": "/CAR/Nucleo/Estado",
+    "registro": {
+      "carpeta": "/CAR/Entrada/Registro maestro",
+      "prefijo": "CAR-01-RG-001_Extracto_app_"
+    },
+    "listas": {
+      "carpeta": "/CAR/Entrada/Listas del parte diario",
+      "prefijo": "CAR-04-LS-001_Listas_parte_diario_"
+    },
+    "frentes": {
+      "Ruta 160": "R160",
+      "Peajes LPR": "LPR",
+      "CPD y centros de monitoreo": "CPD"
+    }
   }
 }

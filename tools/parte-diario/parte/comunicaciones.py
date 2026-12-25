@@ -86,8 +86,15 @@ def config():
         'cola': str(libro.get('cola') or '').rstrip('/'),
         'direccion': [x.lower() for x in libro.get('direccion') or []],
         'administrador': [x.lower() for x in libro.get('administrador') or []],
-        'feriados': plazos.Feriados.del_proyecto(p),
+        'feriados': feriados_vigentes(p),
     }
+
+
+def feriados_vigentes(p=None):
+    """Los feriados del último extracto bueno del registro maestro (Entrada) o, si todavía no hay, los de proyecto.json."""
+    from . import entrada
+    locales = entrada.feriados_locales(os.environ.get('PARTE_TRABAJO'))
+    return plazos.Feriados(locales) if locales else plazos.Feriados.del_proyecto(p if p is not None else correo.proyecto())
 
 
 # --- Folios y eventos ------------------------------------------------------------------------------------------------
