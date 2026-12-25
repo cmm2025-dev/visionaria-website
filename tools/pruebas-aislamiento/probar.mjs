@@ -247,7 +247,8 @@ async function navegador() {
   ver('un punto de captura ofrece E00 a E12', etapasCaptura.length === 13, JSON.stringify(etapasCaptura));
   await page.selectOption('#activity', 'Malla de puesta a tierra');
   const tomas = await page.$$eval('#proto-slots .proto-slot strong', s => s.map(x => x.textContent));
-  ver('la etapa trae sus tomas guiadas', tomas.length === 2 && tomas[0].startsWith('E04-1'), JSON.stringify(tomas));
+  // The bundled lists (version 1) have no «Tomas» sheet: one generic shot, nothing guessed from «Protocolo».
+  ver('sin hoja «Tomas», una toma genérica y nada deducido', tomas.length === 1 && tomas[0].startsWith('E04-1 · Fotos de la etapa'), JSON.stringify(tomas));
   ver('el nombre sigue la convención de CAR', (await page.textContent('#name-example')) === 'CAR-R160-17-E04-AAAAMMDD-hhmmss-1.jpg');
   await page.selectOption('#commune', 'CPD');
   await page.selectOption('#point', 'CPD-CHI');
@@ -316,6 +317,57 @@ async function navegador() {
   await browser.close();
 }
 
+// The «Tomas» sheet (version 2 of the lists), injected into what the server sends: photos, values and files apart.
+async function hojaTomas() {
+  console.log('Hoja «Tomas» (listas versión 2)');
+  const ejecutable = process.env.CHROMIUM_PATH ?? (existsSync('/opt/pw-browsers/chromium') ? '/opt/pw-browsers/chromium' : undefined);
+  const browser = await chromium.launch(ejecutable ? { executablePath: ejecutable } : {});
+  const ctx = await browser.newContext({ serviceWorkers: 'block' });
+  await ctx.route('**/api/evidencias/p/costa-arauco/assets/proyecto.mjs', async route => {
+    const r = await route.fetch();
+    const texto = await r.text();
+    const datos = JSON.parse(texto.slice(texto.indexOf('export default ') + 15, texto.lastIndexOf(';')));
+    const e04 = datos.capturaPorEtapas.etapas['Punto de cámara|R160'].find(e => e.codigo === 'E04');
+    e04.tomas = [
+      { codigo: '1', label: 'Malla antes de tapar', tipo: 'foto', obligatoria: true },
+      { codigo: '2', label: 'Instrumento con la lectura', tipo: 'foto', repeticion: 'Una por medición' },
+      { codigo: '3', label: 'Resistencia medida (ohm)', tipo: 'dato', obligatoria: true },
+      { codigo: '4', label: 'Protocolo de medición', tipo: 'documento', obligatoria: true, condicion: 'Si la mide la distribuidora' },
+    ];
+    await route.fulfill({ response: r, body: `export default ${JSON.stringify(datos)};\n` });
+  });
+  const page = await ctx.newPage();
+  await ctx.addCookies([{ name: 'visionaria_intranet_session', value: cookie(U.tcar), domain: 'localhost', path: '/' }]);
+  await page.goto(BASE + '/api/evidencias/p/costa-arauco/app', { waitUntil: 'networkidle' });
+  await page.waitForTimeout(1500);
+  await page.selectOption('#point', 'R160-17');
+  await page.selectOption('#activity', 'Malla de puesta a tierra');
+  const slots = await page.$$eval('#proto-slots .proto-slot strong', s => s.map(x => x.textContent));
+  ver('solo las de clase Foto se fotografían', slots.length === 2 && slots[0].includes('obligatoria') && !slots[1].includes('obligatoria'), JSON.stringify(slots));
+  ver('la repetición se muestra', (await page.textContent('#proto-slots')).includes('Una por medición'));
+  ver('un Dato pide su valor', await page.$('[data-dato="E04-3"]') !== null);
+  ver('un Documento se recuerda aparte, con su condición', /Se entregan aparte.*Protocolo de medición · obligatoria · Si la mide la distribuidora/.test(await page.textContent('#proto-slots')));
+  await page.selectOption('#executor', 'Dictek');
+  const [selector] = await Promise.all([page.waitForEvent('filechooser'), page.click('[data-proto-gallery="E04-2"]')]);
+  await selector.setFiles(PNG);
+  await page.waitForTimeout(800);
+  let aviso = '';
+  page.once('dialog', d => { aviso = d.message(); d.dismiss(); });
+  await page.click('#save-capture');
+  await page.waitForTimeout(800);
+  ver('faltan obligatorias: pregunta antes de guardar', aviso.includes('E04-1 Malla antes de tapar') && aviso.includes('E04-3 Resistencia medida (ohm)'), aviso);
+  await page.fill('[data-dato="E04-3"]', '3,2');
+  page.once('dialog', d => { aviso = d.message(); d.accept(); });
+  await page.click('#save-capture');
+  await page.waitForTimeout(2500);
+  const filas = await page.evaluate(() => new Promise(ok => {
+    const r = indexedDB.open('visionaria-evidencias-v1-costa-arauco');
+    r.onsuccess = () => { const q = r.result.transaction('photos').objectStore('photos').getAll(); q.onsuccess = () => ok(q.result.map(x => x.datos)); };
+  }));
+  ver('el valor viaja con el registro', JSON.stringify(filas[0]) === JSON.stringify([{ toma: 'E04-3', nombre: 'Resistencia medida (ohm)', valor: '3,2' }]), JSON.stringify(filas));
+  await browser.close();
+}
+
 // Without the root's id, CAR must not send anything: sending to the bare label would create a stray «/CAR» folder.
 async function sinId() {
   console.log('CAR sin el id de su raíz');
@@ -339,7 +391,7 @@ async function conSitio(entorno, pruebas) {
   }
 }
 try {
-  await conSitio(env, async () => { await http(); await navegador(); });
+  await conSitio(env, async () => { await http(); await navegador(); await hojaTomas(); });
   const sinIdEnv = { ...env };
   delete sinIdEnv.PROYECTO_CAR_DROPBOX_ID;
   await conSitio(sinIdEnv, sinId);

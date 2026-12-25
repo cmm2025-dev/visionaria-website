@@ -62,8 +62,11 @@ export interface Project {
 /** One activity of the parte diario: its label and file slug mirror the planilla's «Listas» sheet. */
 export type Actividad = [label: string, slug: string, tipo: 'Etapa' | 'Novedad'];
 
-/** One guided shot of a stage. A «documento» (a PDF, an OTDR file, a video) is listed as a reminder, not taken. */
-export interface Toma { codigo: string; label: string; tipo?: 'foto' | 'documento' }
+/**
+ * One guided shot of a stage. A «foto» is taken in the app; a «video» or «documento» is listed as a reminder, not
+ * taken; a «dato» is a value written in the form.
+ */
+export interface Toma { codigo: string; label: string; tipo?: 'foto' | 'video' | 'documento' | 'dato'; obligatoria?: boolean; condicion?: string; repeticion?: string }
 
 /** One stage of a kind of location, with its guided shots. Its label is the planilla's «Hecho» text. */
 export interface Etapa { codigo: string; label: string; tomas: Toma[] }

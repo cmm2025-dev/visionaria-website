@@ -75,7 +75,18 @@ def extracto_xlsx(puntos=PUNTOS, feriados=FERIADOS):
                  'Origen': [['Documento', 'Extracto'], ['Regla', 'No se edita']]})
 
 
-def listas_xlsx(hecho=None, ejecuto=None):
+COLS_TOMAS = ['Tipo de ubicación', 'Etapa', 'N°', 'Toma', 'Clase', 'Obligatoria', 'Condición', 'Repetición']
+TOMAS = [
+    ['Punto de cámara', 'E04', 1, 'Malla antes de tapar', 'Foto', 'Sí', None, None],
+    ['Punto de cámara', 'E04', 2, 'Instrumento con la lectura', 'Foto', 'Sí', None, None],
+    ['Punto de cámara', 'E04', 3, 'Lectura de resistencia (ohm)', 'Dato', 'Sí', None, None],
+    ['Punto de cámara', 'E00', 1, 'Orientación', 'Foto', 'Sí', None, 'Una por orientación (4)'],
+    ['Acceso web', 'E02', 1, 'Plataforma vista desde el recinto', 'Video', 'No', None, None],
+    ['Acceso web', 'E02', 2, 'Acta firmada', 'Documento', 'Sí', 'Si el recinto la firma en la visita', None],
+]
+
+
+def listas_xlsx(hecho=None, ejecuto=None, tomas=TOMAS):
     hecho = hecho or [
         # Filas del archivo de listas real del 25-12-2026.
         ['Punto de cámara', 'Ruta 160', 'E00', 'Condición inicial', '4 orientaciones, empalme o luminaria existente, calzada y berma, daños preexistentes', 1],
@@ -87,6 +98,7 @@ def listas_xlsx(hecho=None, ejecuto=None):
     ejecuto = ejecuto or [['Visionaria', 'No'], ['Dictek', 'No'], ['Santander Import', 'No'], ['Distribuidora eléctrica', 'No'],
                           ['COAR', 'No'], ['Otro', 'Sí']]
     return xlsx({'Hecho': [['Tipo de ubicación', 'Frente', 'Etapa', 'Nombre', 'Protocolo (tomas guiadas mínimas)', 'Orden']] + hecho,
+                 **({'Tomas': [COLS_TOMAS] + tomas} if tomas is not None else {}),
                  'Ejecutó': [['Valor', 'Requiere nombre']] + ejecuto,
                  'Archivo': [['Valor'], ['Foto'], ['Video'], ['Medición OTDR']],
                  'Origen': [['Documento', 'Listas']]})
@@ -154,6 +166,31 @@ class Listas(unittest.TestCase):
                       ('Punto de cámara', 'R160', 'E00'), ('Punto de cámara', 'R160', 'E04')])
         self.assertEqual(r['ejecuto'][-1], {'valor': 'Otro', 'requiere_nombre': True})
         self.assertEqual(r['archivo'], ['Foto', 'Video', 'Medición OTDR'])
+
+    def test_tomas_de_la_hoja(self):
+        r = entrada.listas(listas_xlsx(), FRENTES, self.TIPOS)
+        e04 = next(h for h in r['hecho'] if h['tipo'] == 'Punto de cámara' and h['etapa'] == 'E04')
+        self.assertEqual([(t['numero'], t['clase'], t['obligatoria']) for t in e04['tomas']], [(1, 'foto', True), (2, 'foto', True), (3, 'dato', True)])
+        e00 = next(h for h in r['hecho'] if h['tipo'] == 'Punto de cámara' and h['etapa'] == 'E00')
+        self.assertEqual(e00['tomas'][0]['repeticion'], 'Una por orientación (4)')
+        web = next(h for h in r['hecho'] if h['tipo'] == 'Acceso web' and h['etapa'] == 'E02')
+        self.assertEqual([(t['clase'], t['condicion']) for t in web['tomas']], [('video', None), ('documento', 'Si el recinto la firma en la visita')])
+        # Etapas sin tomas: se publican igual, con aviso.
+        self.assertTrue(any('sin tomas' in a and 'CPD principal E00' in a for a in r['avisos']), r['avisos'])
+
+    def test_sin_hoja_tomas_avisa_y_no_deduce(self):
+        r = entrada.listas(listas_xlsx(tomas=None), FRENTES, self.TIPOS)
+        self.assertTrue(all(h['tomas'] == [] for h in r['hecho']))
+        self.assertTrue(any('«Tomas»' in a for a in r['avisos']))
+
+    def test_errores_de_tomas(self):
+        for fila, texto in ((['Punto de cámara', 'E09', 1, 'X', 'Foto', 'Sí', None, None], 'Hecho'),     # etapa que no está en «Hecho»
+                            (['Punto de cámara', 'E04', 1, 'Otra', 'Foto', 'No', None, None], 'repetida'),
+                            (['Punto de cámara', 'E04', 0, 'X', 'Foto', 'No', None, None], 'N°'),
+                            (['Punto de cámara', 'E04', 9, 'X', 'Audio', 'No', None, None], 'Clase'),
+                            (['Punto de cámara', 'E04', 9, 'X', 'Foto', 'Quizás', None, None], 'Obligatoria')):
+            with self.assertRaisesRegex(entrada.EntradaError, texto):
+                entrada.listas(listas_xlsx(tomas=TOMAS + [fila]), FRENTES, self.TIPOS)
 
     def test_el_tipo_debe_existir_en_puntos(self):
         malo = [['Recinto', 'CPD y centros de monitoreo', 'E00', 'Algo', None, 1]]

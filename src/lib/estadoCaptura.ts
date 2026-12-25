@@ -1,7 +1,8 @@
 /**
  * What the office service publishes in the project's core folder (Nucleo/Estado, from what the team publishes in
  * Entrada; tools/parte-diario/parte/entrada.py), turned into what the Evidencias app uses: its catalogue of locations,
- * the stages of each kind of location with their guided shots, the activities and the «Ejecutó» list. Pure functions,
+ * the stages of each kind of location with their guided shots (from the «Tomas» sheet, never guessed from the text of
+ * «Protocolo»), the activities and the «Ejecutó» list. Pure functions,
  * no imports with side effects, so the client-safe project list can use them on the copy bundled with the app.
  */
 
@@ -20,7 +21,16 @@ export interface PuntoEstado {
   observaciones: string | null;
 }
 
-export interface HechoEstado { tipo: string; zona: string; etapa: string; nombre: string; protocolo: string | null; orden: number }
+/** One guided shot, as the «Tomas» sheet of the lists has it (published since version 2 of CAR-04-LS-001). */
+export interface TomaEstado {
+  numero: number;
+  toma: string;
+  clase: 'foto' | 'video' | 'documento' | 'dato';
+  obligatoria: boolean;
+  condicion: string | null;
+  repeticion: string | null;
+}
+export interface HechoEstado { tipo: string; zona: string; etapa: string; nombre: string; protocolo: string | null; orden: number; tomas?: TomaEstado[] }
 export interface EjecutoEstado { valor: string; requiere_nombre: boolean }
 export interface ListasEstado { hecho: HechoEstado[]; ejecuto: EjecutoEstado[]; archivo: string[] }
 
@@ -40,50 +50,36 @@ export interface UbicacionApp {
   observaciones?: string | null;
 }
 
-export interface TomaApp { codigo: string; label: string; tipo?: 'foto' | 'documento' }
+/**
+ * A guided shot in the app: a «foto» is taken in the app; a «video» or «documento» is handed in apart and only listed;
+ * a «dato» is a value written in the form (for example a reading or a number of meters).
+ */
+export interface TomaApp {
+  codigo: string;
+  label: string;
+  tipo?: 'foto' | 'video' | 'documento' | 'dato';
+  obligatoria?: boolean;
+  condicion?: string;
+  repeticion?: string;
+}
 export interface EtapaApp { codigo: string; label: string; tomas: TomaApp[] }
 
 /** The key that ties a location to its stages: its type and its zone, as «Hecho» lists them. */
 export const grupoDe = (tipo: string, zona: string) => `${tipo}|${zona}`;
 
-// A guided shot that is a file handed in apart (a PDF, an OTDR trace, a video, a signed document), not a photo taken
-// in the app. «Captura o video…» stays a photo: a screenshot is enough.
-const DOCUMENTO = /(\(pdf\)|\botdr\b|^video\b|protocolo firmado|as-built|acta firmada|^certificado)/i;
+/** When a version of the lists has no shots for a stage, one generic shot (nothing is guessed from «Protocolo»). */
+export const TOMA_GENERICA: TomaApp = { codigo: '1', label: 'Fotos de la etapa', tipo: 'foto' };
 
-const mayuscula = (s: string) => s[0].toLocaleUpperCase('es-CL') + s.slice(1);
-
-/** Splits on commas outside parentheses: «canastillo y brazo (en NT), placa» → two items. */
-function porComas(texto: string): string[] {
-  const out: string[] = [];
-  let nivel = 0, actual = '';
-  for (const c of texto) {
-    if (c === '(') nivel++;
-    if (c === ')') nivel = Math.max(0, nivel - 1);
-    if (c === ',' && nivel === 0) { out.push(actual); actual = ''; } else actual += c;
-  }
-  out.push(actual);
-  return out;
-}
-
-/**
- * The guided shots of a stage, from «Protocolo (tomas guiadas mínimas)»: one per item separated by «;» or «,» (outside
- * parentheses). An item that starts with «con …» qualifies the one before it («Luminarias retiradas e instaladas, con
- * cantidad»), so it stays with it; one that says where something goes «solo en …» is an instruction for the shot before
- * it («Prueba de lectura por vía; las patentes de prueba solo en el protocolo»), shown in parentheses.
- */
-export function tomasDe(protocolo: string | null): TomaApp[] {
-  const items: string[] = [];
-  for (const parte of (protocolo ?? '').split(/[;\n·]/)) {
-    for (const item of porComas(parte).map(x => x.trim()).filter(Boolean)) {
-      if (/^con\s/i.test(item) && items.length) items[items.length - 1] += `, ${item}`;
-      else if (/\bsolo en\b/i.test(item) && items.length) items[items.length - 1] += ` (${item})`;
-      else items.push(item);
-    }
-  }
-  return items.map((label, i) => ({
-    codigo: String(i + 1),
-    label: mayuscula(label),
-    ...(DOCUMENTO.test(label) ? { tipo: 'documento' as const } : {}),
+/** The guided shots of a stage, exactly as the «Tomas» sheet lists them. */
+export function tomasApp(h: HechoEstado): TomaApp[] {
+  if (!h.tomas?.length) return [TOMA_GENERICA];
+  return [...h.tomas].sort((a, b) => a.numero - b.numero).map(t => ({
+    codigo: String(t.numero),
+    label: t.toma,
+    tipo: t.clase,
+    ...(t.obligatoria ? { obligatoria: true } : {}),
+    ...(t.condicion ? { condicion: t.condicion } : {}),
+    ...(t.repeticion ? { repeticion: t.repeticion } : {}),
   }));
 }
 
@@ -109,7 +105,7 @@ export function catalogoApp(puntos: PuntoEstado[]): UbicacionApp[] {
 export function etapasApp(hecho: HechoEstado[]): Record<string, EtapaApp[]> {
   const out: Record<string, EtapaApp[]> = {};
   for (const h of [...hecho].sort((a, b) => a.orden - b.orden || a.etapa.localeCompare(b.etapa))) {
-    (out[grupoDe(h.tipo, h.zona)] ??= []).push({ codigo: h.etapa, label: h.nombre, tomas: tomasDe(h.protocolo) });
+    (out[grupoDe(h.tipo, h.zona)] ??= []).push({ codigo: h.etapa, label: h.nombre, tomas: tomasApp(h) });
   }
   return out;
 }
@@ -156,6 +152,8 @@ export function estadoValido(puntos: unknown, listas: unknown, zonas: string[]):
   const codigo = /^[A-Z0-9]{2,6}(-[A-Z0-9]{2,6})+$/;
   if (!p.every(x => x && typeof x.codigo === 'string' && codigo.test(x.codigo) && zonas.includes(x.zona) && typeof x.tipo === 'string' && x.tipo)) return null;
   if (!l.hecho.every(h => h && typeof h.nombre === 'string' && h.nombre && /^E\d{2}$/.test(h.etapa) && zonas.includes(h.zona) && typeof h.tipo === 'string')) return null;
+  const clases = ['foto', 'video', 'documento', 'dato'];
+  if (!l.hecho.every(h => h.tomas === undefined || (Array.isArray(h.tomas) && h.tomas.every(t => t && Number.isInteger(t.numero) && typeof t.toma === 'string' && t.toma && clases.includes(t.clase))))) return null;
   if (!l.ejecuto.every(e => e && typeof e.valor === 'string' && e.valor)) return null;
   return { puntos: p, listas: { hecho: l.hecho, ejecuto: l.ejecuto, archivo: Array.isArray(l.archivo) ? l.archivo : [] } };
 }

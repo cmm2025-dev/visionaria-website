@@ -6,8 +6,10 @@ indicado, ignora la subcarpeta «Reemplazadas», valida el contenido y publica u
 uno o trae un error, no se publica nada nuevo (sigue valiendo lo último bueno) y se avisa a los roles internos.
 
 - Extracto del registro maestro (`CAR-01-RG-001_Extracto_app_<AAAA-MM-DD>.xlsx`): hojas «Puntos» y «Feriados».
-- Listas del parte diario (`CAR-04-LS-001_Listas_parte_diario_<AAAA-MM-DD>.xlsx`): hojas «Hecho», «Ejecutó» y «Archivo».
-  «Tipo de ubicación» de «Hecho» usa los valores de «Tipo» de «Puntos»: es la llave de las etapas de cada ubicación.
+- Listas del parte diario (`CAR-04-LS-001_Listas_parte_diario_<AAAA-MM-DD>.xlsx`): hojas «Hecho», «Tomas», «Ejecutó» y
+  «Archivo». «Tipo de ubicación» usa los valores de «Tipo» de «Puntos»: es la llave de las etapas de cada ubicación.
+  «Tomas» (desde la versión 2) trae una fila por toma guiada de cada etapa: N°, Toma, Clase (Foto, Video, Documento o
+  Dato), Obligatoria, Condición y Repetición. Las tomas se leen de ahí y nunca se deducen del texto de «Protocolo».
 
 Encabezados en la fila 1, datos desde la 2. Los .xlsx se leen con la biblioteca estándar (son XML comprimido): no se
 escribe nada en ellos.
@@ -201,11 +203,47 @@ def _si_no(v, fila):
     raise EntradaError('Ejecutó, fila %d: «Requiere nombre» debe ser Sí o No.' % fila)
 
 
+CLASES = {'foto': 'foto', 'video': 'video', 'documento': 'documento', 'dato': 'dato'}
+
+
+def _tomas(hojas, hecho):
+    """{(tipo, etapa): [toma, …]} de la hoja «Tomas»; None si la versión de las listas no la trae."""
+    if 'Tomas' not in hojas:
+        return None
+    etapas = {(h['tipo'], h['etapa']) for h in hecho}
+    out, vistos = {}, set()
+    for f in tabla(hojas, 'Tomas', ['Tipo de ubicación', 'Etapa', 'N°', 'Toma', 'Clase', 'Obligatoria', 'Condición', 'Repetición']):
+        n = f['_fila']
+        tipo, etapa, toma = _texto(f['Tipo de ubicación']), _texto(f['Etapa']), _texto(f['Toma'])
+        if (tipo, etapa) not in etapas:
+            raise EntradaError('Tomas, fila %d: %s de %r no está en la hoja «Hecho».' % (n, etapa, tipo))
+        numero = f['N°']
+        if not isinstance(numero, int) or numero < 1:
+            raise EntradaError('Tomas, fila %d: «N°» debe ser un número entero desde 1.' % n)
+        if (tipo, etapa, numero) in vistos:
+            raise EntradaError('Tomas, fila %d: la toma %d de %s en %r está repetida.' % (n, numero, etapa, tipo))
+        vistos.add((tipo, etapa, numero))
+        if not toma:
+            raise EntradaError('Tomas, fila %d: falta el nombre de la toma.' % n)
+        clase = CLASES.get((_texto(f['Clase']) or '').lower())
+        if not clase:
+            raise EntradaError('Tomas, fila %d: «Clase» debe ser Foto, Video, Documento o Dato.' % n)
+        t = (_texto(f['Obligatoria']) or '').lower()
+        if t not in ('sí', 'si', 'no', ''):
+            raise EntradaError('Tomas, fila %d: «Obligatoria» debe ser Sí o No.' % n)
+        out.setdefault((tipo, etapa), []).append({
+            'numero': numero, 'toma': toma, 'clase': clase, 'obligatoria': t in ('sí', 'si'),
+            'condicion': _texto(f['Condición']), 'repeticion': _texto(f['Repetición'])})
+    return {k: sorted(v, key=lambda x: x['numero']) for k, v in out.items()}
+
+
 def listas(datos, frentes, tipos=None):
-    """Hecho (etapas por tipo de ubicación y frente), Ejecutó y Archivo. tipos: los «Tipo» de Puntos, para validar la llave."""
+    """Hecho (etapas por tipo de ubicación y frente, con sus tomas), Ejecutó y Archivo. tipos: los «Tipo» de Puntos,
+    para validar la llave. «avisos»: lo que no impide publicar (falta la hoja «Tomas», etapas sin tomas)."""
     hojas = leer_xlsx(datos)
     hecho, claves = [], set()
-    for f in tabla(hojas, 'Hecho', ['Tipo de ubicación', 'Frente', 'Etapa', 'Nombre', 'Protocolo (tomas guiadas mínimas)', 'Orden']):
+    # «Protocolo» es texto para las personas; ya no se exige (las tomas vienen de «Tomas»).
+    for f in tabla(hojas, 'Hecho', ['Tipo de ubicación', 'Frente', 'Etapa', 'Nombre', 'Orden']):
         n = f['_fila']
         tipo, frente, etapa, nombre = _texto(f['Tipo de ubicación']), _texto(f['Frente']), _texto(f['Etapa']), _texto(f['Nombre'])
         if tipos is not None and tipo not in tipos:
@@ -223,13 +261,23 @@ def listas(datos, frentes, tipos=None):
         if not isinstance(orden, int):
             raise EntradaError('Hecho, fila %d: «Orden» debe ser un número entero.' % n)
         hecho.append({'tipo': tipo, 'zona': frentes[frente], 'etapa': etapa, 'nombre': nombre,
-                      'protocolo': _texto(f['Protocolo (tomas guiadas mínimas)']), 'orden': orden})
+                      'protocolo': _texto(f.get('Protocolo (tomas guiadas mínimas)')), 'orden': orden})
     ejecuto = [{'valor': _texto(f['Valor']), 'requiere_nombre': _si_no(f['Requiere nombre'], f['_fila'])}
                for f in tabla(hojas, 'Ejecutó', ['Valor', 'Requiere nombre']) if _texto(f['Valor'])]
     archivo = [_texto(f['Valor']) for f in tabla(hojas, 'Archivo', ['Valor']) if _texto(f['Valor'])]
     if not hecho or not ejecuto:
         raise EntradaError('Las hojas «Hecho» y «Ejecutó» no pueden estar vacías.')
-    return {'hecho': sorted(hecho, key=lambda x: (x['tipo'], x['zona'], x['orden'], x['etapa'])), 'ejecuto': ejecuto, 'archivo': archivo}
+    tomas, avisos = _tomas(hojas, hecho), []
+    if tomas is None:
+        avisos.append('Esta versión no trae la hoja «Tomas»: la app muestra una sola toma «Fotos de la etapa» por etapa.')
+    else:
+        sin = sorted({'%s %s' % (h['tipo'], h['etapa']) for h in hecho if (h['tipo'], h['etapa']) not in tomas})
+        if sin:
+            avisos.append('Etapas sin tomas en la hoja «Tomas» (la app muestra «Fotos de la etapa»): %s.' % ', '.join(sin))
+    for h in hecho:
+        h['tomas'] = (tomas or {}).get((h['tipo'], h['etapa']), [])
+    return {'hecho': sorted(hecho, key=lambda x: (x['tipo'], x['zona'], x['orden'], x['etapa'])), 'ejecuto': ejecuto, 'archivo': archivo,
+            'avisos': avisos}
 
 
 # --- Dropbox ---------------------------------------------------------------------------------------------------------
@@ -270,7 +318,7 @@ def publicar(dbx, conn=None, cfg=None, trabajo=None, siempre=False):
     cfg = cfg or config()
     if not cfg['estado'] or not cfg['registro']:
         return {'publicado': [], 'avisos': []}
-    publicado, avisos, tipos = [], [], None
+    publicado, avisos, notas, tipos = [], [], [], None
     for clave, leer in (('registro', None), ('listas', None)):
         c = cfg[clave]
         if not c:
@@ -294,6 +342,8 @@ def publicar(dbx, conn=None, cfg=None, trabajo=None, siempre=False):
                         raise EntradaError('no hay un catálogo de puntos con qué validar los tipos de ubicación; '
                                            'se publican cuando el extracto del registro maestro esté bien.')
                 contenido = listas(datos, cfg['frentes'], tipos)
+                # Lo que no impide publicar se avisa igual, una vez por versión del archivo.
+                notas.extend('Listas del parte diario: %s' % a for a in contenido.pop('avisos'))
                 salidas = {'listas.json': contenido}
         except EntradaError as err:
             avisos.append('%s: %s' % ('Registro maestro' if clave == 'registro' else 'Listas del parte diario', err))
@@ -320,7 +370,11 @@ def publicar(dbx, conn=None, cfg=None, trabajo=None, siempre=False):
         log.warning('Entrada: %s', a)
         if conn is not None:
             correo.avisar_falla(conn, 'ENTRADA', a + '\n\nNo se publicó nada nuevo: sigue valiendo lo último bueno.')
-    return {'publicado': publicado, 'avisos': avisos}
+    for a in notas:
+        log.warning('Entrada: %s', a)
+        if conn is not None:
+            correo.avisar_falla(conn, 'ENTRADA', a + '\n\nSe publicó igual.')
+    return {'publicado': publicado, 'avisos': avisos, 'notas': notas}
 
 
 # --- Feriados para el motor de plazos --------------------------------------------------------------------------------

@@ -12,7 +12,7 @@ let config={root:PROYECTO.raizPorDefecto,pilot:true,email:'',parteQueue:null,lev
 // Only the last "Ejecutó" choice is remembered on the device; name suffixes are fixed by the planilla.
 let lastExecutor='';try{lastExecutor=JSON.parse(localStorage.getItem(KEY)||'{}').executor||''}catch{}
 let points=[],photos=[],draft=[],filter='all',busy=false,toastTimer,previewURLs=[],recordURLs=[],largeURL,storageReady=false;
-let mode='activity',protoDraft={},protoSlot=null,protoURLs=[];
+let mode='activity',protoDraft={},datoDraft={},protoSlot=null,protoURLs=[];
 const slotTitle=s=>s.group===s.label?s.label:`${s.group} · ${s.label}`;
 // A Novedad can go to the parte diario without a photo; stages always need one.
 const sinFotoPermitido=()=>mode==='activity'&&!!config.parteQueue&&ACTIVITIES.find(a=>a.label===$('activity').value)?.type==='Novedad';
@@ -24,7 +24,13 @@ const conNombre=x=>(PROYECTO.ejecutoresConNombre??[]).includes(x);
 const ubicacionActual=()=>points.find(p=>p.code===$('point').value&&p.commune===$('commune').value);
 function etapaActual(){return E?etapasDe(ubicacionActual()).find(e=>e.label===$('activity').value)??null:null;}
 const protoSlots=()=>{if(!E)return PROTOCOL.filter(s=>!s.antenna||$('proto-antenna').checked);const e=etapaActual();
-  return e?e.tomas.filter(t=>t.tipo!=='documento').map(t=>({code:`${e.codigo}-${t.codigo}`,group:t.label,label:t.label,stage:'esta toma',etapa:e.codigo})):[];};
+  return e?e.tomas.filter(t=>(t.tipo??'foto')==='foto').map(t=>({code:`${e.codigo}-${t.codigo}`,group:t.label,label:t.label,stage:'esta toma',etapa:e.codigo,obligatoria:!!t.obligatoria,condicion:t.condicion??'',repeticion:t.repeticion??''})):[];};
+// The «Tomas» sheet's other classes: values written in the form («dato») and files handed in apart («video», «documento»).
+const tomasDe=tipos=>{const e=etapaActual();return e?e.tomas.filter(t=>tipos.includes(t.tipo)).map(t=>({...t,code:`${e.codigo}-${t.codigo}`})):[];};
+const detalleToma=t=>[t.repeticion,t.condicion?`Condición: ${t.condicion}`:''].filter(Boolean).join(' · ');
+// Required shots and values still missing (a required shot with a condition may not apply: the person decides).
+function faltantes(){const fotos=protoSlots().filter(s=>s.obligatoria&&!protoDraft[s.code]?.length),datos=tomasDe(['dato']).filter(t=>t.obligatoria&&!String(datoDraft[t.code]??'').trim());
+  return [...fotos,...datos].map(t=>`${t.code} ${t.label}${t.condicion?` (${t.condicion})`:''}`);}
 const protoTotal=()=>protoSlots().reduce((n,s)=>n+(protoDraft[s.code]?.length||0),0);
 function validateProtocol(m){
   const point=points.find(p=>p.code===m.point&&p.commune===m.commune);
@@ -42,10 +48,11 @@ function validateProtocol(m){
 function renderProtocol(){
   protoURLs.forEach(URL.revokeObjectURL);protoURLs=[];
   const slots=protoSlots();
-  $('proto-slots').innerHTML=slots.map(s=>{const items=protoDraft[s.code]||[];return `<div class="proto-slot${items.length?' done':''}"><div class="proto-head"><div><strong>${esc(s.code)} · ${esc(slotTitle(s))}${items.length?` · ${items.length} foto${items.length===1?'':'s'}`:''}</strong><span class="field-hint">Fotografiar ${esc(s.stage)}</span></div><div class="proto-actions"><button type="button" class="btn btn-camera" data-proto-camera="${esc(s.code)}"><svg><use href="#i-camera"/></svg>Cámara</button><button type="button" class="btn btn-secondary" data-proto-gallery="${esc(s.code)}"><svg><use href="#i-plus"/></svg>Galería</button></div></div>${items.length?`<div class="proto-thumbs">${items.map((item,i)=>{const url=URL.createObjectURL(item.blob);protoURLs.push(url);return `<div class="photo-tile"><img src="${url}" alt="${esc(s.code)} foto ${i+1}"><button type="button" class="remove-photo" data-proto-remove="${esc(s.code)}|${i}" aria-label="Quitar fotografía">×</button></div>`}).join('')}</div>`:''}</div>`}).join('');
-  const docs=E?(etapaActual()?.tomas??[]).filter(t=>t.tipo==='documento'):[];
+  $('proto-slots').innerHTML=slots.map(s=>{const items=protoDraft[s.code]||[];return `<div class="proto-slot${items.length?' done':''}"><div class="proto-head"><div><strong>${esc(s.code)} · ${esc(slotTitle(s))}${s.obligatoria?' · obligatoria':''}${items.length?` · ${items.length} foto${items.length===1?'':'s'}`:''}</strong><span class="field-hint">Fotografiar ${esc(s.stage)}${detalleToma(s)?` · ${esc(detalleToma(s))}`:''}</span></div><div class="proto-actions"><button type="button" class="btn btn-camera" data-proto-camera="${esc(s.code)}"><svg><use href="#i-camera"/></svg>Cámara</button><button type="button" class="btn btn-secondary" data-proto-gallery="${esc(s.code)}"><svg><use href="#i-plus"/></svg>Galería</button></div></div>${items.length?`<div class="proto-thumbs">${items.map((item,i)=>{const url=URL.createObjectURL(item.blob);protoURLs.push(url);return `<div class="photo-tile"><img src="${url}" alt="${esc(s.code)} foto ${i+1}"><button type="button" class="remove-photo" data-proto-remove="${esc(s.code)}|${i}" aria-label="Quitar fotografía">×</button></div>`}).join('')}</div>`:''}</div>`}).join('');
+  const docs=E?tomasDe(['video','documento']):[],datos=E?tomasDe(['dato']):[];
   if(E&&!etapaActual())$('proto-slots').innerHTML='<p class="field-hint">Elige la ubicación y la etapa para ver sus tomas guiadas.</p>';
-  else if(E){if(docs.length)$('proto-slots').insertAdjacentHTML('beforeend',`<p class="field-hint">Se entregan aparte (no se fotografían aquí): ${docs.map(d=>esc(d.label)).join(' · ')}.</p>`);
+  else if(E){if(datos.length)$('proto-slots').insertAdjacentHTML('beforeend',datos.map(t=>`<label class="field proto-dato"><span>${esc(t.code)} · ${esc(t.label)}${t.obligatoria?' · obligatoria':''}</span><input type="text" maxlength="120" autocomplete="off" data-dato="${esc(t.code)}" value="${esc(datoDraft[t.code]??'')}">${detalleToma(t)?`<span class="field-hint">${esc(detalleToma(t))}</span>`:''}</label>`).join(''));
+    if(docs.length)$('proto-slots').insertAdjacentHTML('beforeend',`<p class="field-hint">Se entregan aparte (no se fotografían aquí): ${docs.map(d=>esc(`${d.label}${d.tipo==='video'?' (video)':''}${d.obligatoria?' · obligatoria':''}${d.condicion?` · ${d.condicion}`:''}`)).join(' · ')}.</p>`);
     // Contract rule (cl. 25.2): avoid the faces of road users; anything that gets buried is photographed before covering it.
     $('proto-slots').insertAdjacentHTML('beforeend','<p class="field-hint">Evita los rostros de usuarios de la vía. Lo que queda enterrado se fotografía antes de taparlo.</p>');}
   $('proto-count').textContent=`${slots.filter(s=>protoDraft[s.code]?.length).length}/${slots.length} tomas`;
@@ -70,14 +77,17 @@ async function saveProtocol(){
   const m=meta(),act=validateProtocol(m);
   const slots=protoSlots().filter(s=>protoDraft[s.code]?.length);
   if(!slots.length)throw new Error('Toma al menos una fotografía del protocolo.');
+  const faltan=E?faltantes():[];
+  if(faltan.length&&!confirm(`Faltan tomas obligatorias:\n${faltan.join('\n')}\n\n¿Guardar igual? Las que falten se registran en otra visita.`))throw new Error('Completa las tomas obligatorias o guarda igual.');
+  const datos=E?tomasDe(['dato']).map(t=>({toma:t.code,nombre:t.label,valor:String(datoDraft[t.code]??'').trim()})).filter(d=>d.valor):[];
   // The parte diario row expects a photo named after the stage; a quality-named shot alone does not count.
   if(!E&&slots.every(s=>s.quality))throw new Error('Agrega al menos una toma además del gabinete: esa es la foto de la etapa en el parte diario.');
   const batch=randomId(),folder=E?carpetaEtapa(config.root,m.commune,m.point,etapaActual().codigo,config.pilot):currentFolder();
   busy=true;lockComposer(true);renderDraft();
   const prepared=[];for(const slot of slots)for(const file of protoDraft[slot.code])prepared.push({slot,file:await finalizePhoto(file,m,`${slot.code} ${slotTitle(slot)}`)});
   const rows=await locks('visionaria-save',async()=>{const existing=await getAll(),rows=[];for(const {slot,file} of prepared){const base=E?baseNombreEtapa(m.point,slot.etapa,file.tomadaEn??horaLocal(file.registeredAt)):baseName(m.point,m.date,slot.quality??`${act.slug}_${slot.slug}`),index=nextIndex(base,folder,[...existing,...rows]);
-    if(E&&`${folder}/${filename(base,index,file.extension)}`.length>LARGO_MAXIMO_RUTA)throw new Error('La ruta de la foto supera los 200 caracteres. Avisa a la Dirección.');rows.push({id:randomId(),batch,...m,activity:`Protocolo ${slot.code} ${slotTitle(slot)}`,type:'Protocolo',slot:slot.code,hecho:act.label,parte:config.parteQueue?'pending':null,pilot:config.pilot,folder,base,index,name:filename(base,index,file.extension),extension:file.extension,blob:file.blob,registeredAt:file.registeredAt,gps:file.gps??null,gpsSource:file.gpsSource??'',tomadaEn:file.tomadaEn??null,diferida:!!file.diferida,savedAt:new Date().toISOString(),status:'pending',error:'',contentHash:crypto.subtle?await dropbox.contentHash(file.blob):''});}await putMany(rows);return rows;});
-  protoDraft={};renderProtocol();await refresh();toast('Protocolo guardado en este dispositivo. Enviando a Dropbox…');showView('records');
+    if(E&&`${folder}/${filename(base,index,file.extension)}`.length>LARGO_MAXIMO_RUTA)throw new Error('La ruta de la foto supera los 200 caracteres. Avisa a la Dirección.');rows.push({id:randomId(),batch,...m,activity:`Protocolo ${slot.code} ${slotTitle(slot)}`,type:'Protocolo',slot:slot.code,hecho:act.label,datos,parte:config.parteQueue?'pending':null,pilot:config.pilot,folder,base,index,name:filename(base,index,file.extension),extension:file.extension,blob:file.blob,registeredAt:file.registeredAt,gps:file.gps??null,gpsSource:file.gpsSource??'',tomadaEn:file.tomadaEn??null,diferida:!!file.diferida,savedAt:new Date().toISOString(),status:'pending',error:'',contentHash:crypto.subtle?await dropbox.contentHash(file.blob):''});}await putMany(rows);return rows;});
+  protoDraft={};datoDraft={};renderProtocol();await refresh();toast('Protocolo guardado en este dispositivo. Enviando a Dropbox…');showView('records');
   busy=false;lockComposer(false);renderDraft();renderRecords();
   if(navigator.onLine)await syncPhotos(rows.map(r=>r.id));
 }
@@ -177,6 +187,8 @@ function parteRecord(group){
   const tomas=group.filter(x=>x.blob&&x.tomadaEn).map(x=>x.tomadaEn).sort();
   return {version:1,id:p.batch,comuna:p.commune,punto:p.point,fecha:p.date,hecho:p.hecho,tipo:ACTIVITIES.find(a=>a.label===p.hecho)?.type??'',ejecuto:p.executor||'',observacion:p.note||'',registro:p.author,
     gps:best?{lat:best.gps.lat,lon:best.gps.lon,accuracy:best.gps.accuracy}:null,gpsOrigen:best?.gpsSource??'',
+    // Values the stage asks to write down («Dato» in the «Tomas» sheet).
+    datos:p.datos??[],
     fotos:group.filter(x=>x.blob).map(x=>({nombre:x.name,ruta:x.dropboxPath??x.folder+'/'+x.name,dropbox_id:x.dropboxId??null,hash:x.contentHash||null,toma:x.slot??null,tomadaEn:x.tomadaEn??null,diferida:!!x.diferida})),piloto:!!p.pilot,guardado:p.savedAt,app:'evidencias',
     // When the first photo was shot (camera local time) and whether any photo was loaded later from the gallery.
     tomadaEn:tomas[0]??null,cargaDiferida:group.some(x=>x.diferida)};
@@ -273,6 +285,7 @@ $('verify-folder').addEventListener('click',async()=>{try{$('settings-result').t
 $('connection').addEventListener('click',openSettings);
 document.querySelectorAll('input[name="mode"]').forEach(r=>r.addEventListener('change',()=>setMode(r.value)));
 $('proto-antenna').addEventListener('change',renderProtocol);
+$('proto-slots').addEventListener('input',e=>{const c=e.target.dataset?.dato;if(c)datoDraft[c]=e.target.value;});
 $('proto-slots').addEventListener('click',e=>{const b=e.target.closest('button');if(!b||busy)return;
   if(b.dataset.protoRemove){const [code,i]=b.dataset.protoRemove.split('|');protoDraft[code].splice(Number(i),1);renderProtocol();return;}
   const code=b.dataset.protoCamera||b.dataset.protoGallery;if(!code)return;
