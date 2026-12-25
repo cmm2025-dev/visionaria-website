@@ -124,6 +124,31 @@ class Feriados2028(unittest.TestCase):
         self.assertFalse(plazos.calcular(C['CTAIMA'], D(2028, 3, 1), self.F)['notas'])
 
 
+class Feriados2027(Feriados2028):
+    """Los feriados de 2027 del ejemplo de Costa Arauco (contrastados con los calendarios publicados)."""
+    def test_estan_los_16_y_12_descuentan(self):
+        self.assertEqual(len([d for d in self.F.dias if d.year == 2027]), 17)
+        self.assertEqual(len([d for d in self.F.dias if d.year == 2027 and d.weekday() < 5]), 10)
+
+    def test_fiestas_patrias(self):
+        # Viernes 17-09-2027 es feriado adicional: desde el jueves 16, 1 día hábil vence el lunes 20.
+        self.assertEqual(plazos.sumar_habiles(D(2027, 9, 16), 1, self.F), D(2027, 9, 20))
+
+    def test_traslados(self):
+        self.assertFalse(self.F.habil(D(2027, 6, 28)))     # San Pedro y San Pablo, desde el martes 29
+        self.assertTrue(self.F.habil(D(2027, 6, 29)))
+        self.assertFalse(self.F.habil(D(2027, 10, 11)))    # 12 de octubre, desde el martes 12
+        self.assertTrue(self.F.habil(D(2027, 10, 12)))
+        self.assertFalse(self.F.habil(D(2027, 6, 21)))     # Pueblos Indígenas: solsticio el lunes 21
+
+    def test_sin_aviso_en_2028(self):
+        self.assertFalse(plazos.calcular(C['CTAIMA'], D(2027, 3, 1), self.F)['notas'])
+
+    def test_estado_de_pago_de_enero(self):
+        # 01-01-2027 feriado (viernes): los 3 primeros hábiles son 04, 05 y 06 de enero.
+        self.assertEqual(plazos.calcular(C['EP_MENSUAL'], D(2027, 1, 1), self.F)['limite'], D(2027, 1, 6))
+
+
 class SemaforoYAlertas(unittest.TestCase):
     """Criterio interno: días hábiles que faltan (la fecha límite misma sigue al contrato)."""
     # Viernes 21-05-2027 es feriado en los datos de prueba; límite: viernes 28-05-2027.

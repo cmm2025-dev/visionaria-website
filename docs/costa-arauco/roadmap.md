@@ -102,7 +102,7 @@ Base: ES-002 §3 y ES-001 §7. Es la entrega más grande; se divide así:
 - [ ] Importa el libro llevado fuera del sistema, conservando las fechas originales (E2.6).
 - [ ] Ningún correo sale a COAR ni al Inspector Fiscal (pruebas de `correo.py`, ya existentes, y nuevas de E2.5).
 
-**Dependencias externas:** feriados de 2027 (los de 2028 ya están cargados) y el registro maestro `CAR-01-RG-001` en Operaciones · modelos de carta `CAR-09-MD-001`
+**Dependencias externas:** el registro maestro `CAR-01-RG-001` en Operaciones (los feriados de 2027 y 2028 ya están cargados en la configuración) · modelos de carta `CAR-09-MD-001`
 (pendiente 4 de la Sala; no bloquean, el libro funciona sin ellos).
 
 ---
@@ -178,6 +178,7 @@ Una línea por avance, la más reciente arriba. Incluye lo hecho, lo probado y l
 
 | Fecha | Fase | Avance |
 |---|---|---|
+| 25-12-2026 | E2.3 (parcial) | Feriados de 2027 recibidos (17, de los que 10 descuentan días hábiles) y cargados. Revisados: días de la semana, Viernes Santo desde la Pascua (28-03-2027), traslados al 28-06 y 11-10, 31-10 sin traslado y feriado adicional del 17-09 (Ley 20.983). 5 pruebas nuevas (27 del motor en verde). Con la firma del 28-12-2026: CTAIMA vence el 31-12-2026, pólizas el 05-01-2027 y cronograma el 12-01-2027 |
 | 25-12-2026 | E2.3 (parcial) | Feriados de 2028 recibidos de la Dirección (16, de los que 12 descuentan días hábiles) y cargados en `ejemplos/costa-arauco/proyecto.json`. Revisados: día de la semana de cada uno, Viernes Santo desde la Pascua (16-04-2028) y traslados de las leyes 19.668 y 20.299. 4 pruebas nuevas con esos datos (22 del motor en verde). Faltan los de 2027 y el registro maestro en Operaciones. A revisar con el calendario oficial a fines de 2027 |
 | 25-12-2026 | E2.2 | Libro de comunicaciones en el servicio (`parte/comunicaciones.py`, tablas en `schema.sql`): folios `CAR-CL/INT/EXT-0001` y `COAR-<n>` correlativos sin huecos; la base rechaza modificar, borrar o vaciar el libro; hora del servidor y huella SHA-256 encadenada en cada folio y evento, con `parte libro-verificar`; estados de ES-002 §3.2 que solo avanzan, aprobación de la Dirección en decisiones mayores y firma del Administrador registradas solo por ellos, acuse con fecha y medio; «Vencida» automática; correcciones como folio nuevo; plazos con el motor de E2.1; alertas INT a 5 y 2 días hábiles, una vez, solo a `destinatarios.plazos`; cola de solicitudes firmadas con HMAC (el token del panel del proyecto). 15 pruebas contra PostgreSQL real, 43 en total en verde |
 | 25-12-2026 | E2.1 | Decisión de la Dirección: la fecha límite sigue siempre al contrato y al DS (días corridos o hábiles según cada cláusula); el semáforo y las alertas internas a 5 y 2 días cuentan **días hábiles**. Ajustado y probado (18 pruebas del motor en verde) |
