@@ -21,15 +21,15 @@ export function normalize(text){return text.normalize('NFD').replace(/[\u0300-\u
 export function randomId(){const bytes=crypto.getRandomValues(new Uint8Array(16));bytes[6]=(bytes[6]&15)|64;bytes[8]=(bytes[8]&63)|128;const h=Array.from(bytes,b=>b.toString(16).padStart(2,'0')).join('');return `${h.slice(0,8)}-${h.slice(8,12)}-${h.slice(12,16)}-${h.slice(16,20)}-${h.slice(20)}`;}
 export function filename(base,index,extension='jpg'){if(!Number.isInteger(index)||index<1)throw new Error('Índice inválido');return PROYECTO.capturaPorEtapas?`${base}-${index}.${extension}`:`${base}${index===1?'':`_${index}`}.${extension}`;}
 // Capture by stages (Costa Arauco): <prefijo>-<ubicación>-<etapa>-<AAAAMMDD>-<hhmmss>, from the local time the photo was
-// taken (YYYY-MM-DDTHH:MM:SS); filename() adds -<n>. Photos go to <raíz>/<carpeta del frente>/Fotos/<ubicación>/<etapa>.
+// taken (YYYY-MM-DDTHH:MM:SS); filename() adds -<n>. Photos go to <raíz>/<carpetaFotos>/[_PILOTO_CAPTURA/]<zona>/<ubicación>/<etapa>.
 export const LARGO_MAXIMO_RUTA=200;
 export function baseNombreEtapa(point,etapa,tomadaEn){const E=PROYECTO.capturaPorEtapas;
   if(!/^[A-Z0-9-]+$/.test(point)||!/^E\d{2}$/.test(etapa)||!/^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}$/.test(tomadaEn||''))throw new Error('Datos de nombre inválidos');
   return `${E.prefijo}-${point}-${etapa}-${tomadaEn.slice(0,10).replaceAll('-','')}-${tomadaEn.slice(11,19).replaceAll(':','')}`;}
 export function carpetaEtapa(root,commune,point,etapa,pilot){const E=PROYECTO.capturaPorEtapas;
-  if(!COMMUNES.includes(commune)||!E.carpetasZona[commune])throw new Error('Zona inválida');
+  if(!COMMUNES.includes(commune))throw new Error('Zona inválida');
   const clean=root.trim().replace(/\/+$/,'');if(!clean.startsWith('/')||clean.includes('..')||/[\\\u0000-\u001f]/.test(clean))throw new Error('La raíz debe comenzar con / y no contener .. ni barras invertidas.');
-  return `${clean}/${E.carpetasZona[commune]}/Fotos${pilot?'/_PILOTO_CAPTURA':''}/${point}/${etapa}`;}
+  return `${clean}/${E.carpetaFotos.replace(/^\/+|\/+$/g,'')}${pilot?'/_PILOTO_CAPTURA':''}/${commune}/${point}/${etapa}`;}
 // The stages of a location of the catalogue (by its «grupo»), and the one with this label.
 export function etapasDe(point){return PROYECTO.capturaPorEtapas?.etapas[point?.grupo]??[];}
 export function baseName(point,date,slug){if(!/^[A-Z0-9-]+$/.test(point)||!/^\d{4}-\d{2}-\d{2}$/.test(date)||! /^[a-z0-9_]+$/.test(slug))throw new Error('Datos de nombre inválidos');return `${point}_${date}_${slug}`;}

@@ -102,7 +102,8 @@ function renderContext(){
   sincronizarEtapas();
   const m=meta(),p=points.find(p=>p.code===m.point),act=ACTIVITIES.find(a=>a.label===m.activity);
   $('point-address').querySelector('span').textContent=p?(p.address||p.situation):m.point==='GENERAL'?'Novedad de la comuna sin un punto específico.':'Selecciona un punto del catálogo del proyecto.';
-  $('folder-commune').textContent=E?(E.carpetasZona[m.commune]??m.commune):m.commune;
+  if(E){const e=etapaActual();document.querySelector('.folder-path').textContent=`${E.carpetaFotos}/${m.commune}/${m.point||'ubicación'}/${e?.codigo??'etapa'}`;}
+  else $('folder-commune').textContent=m.commune;
   $('destination-description').textContent=config.pilot?'Prueba protegida: se usará Fotos/_PILOTO_CAPTURA.':E?'El frente, la ubicación y la etapa determinan dónde se guardan tus fotografías.':'La comuna determina dónde se guardan tus fotografías.';
   document.querySelector('.path-root').textContent=(config.root??'').replace(/^\//,'');
   let base;try{base=currentBase()}catch{}

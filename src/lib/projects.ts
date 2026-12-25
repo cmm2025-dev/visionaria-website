@@ -69,12 +69,12 @@ export interface Etapa { codigo: string; label: string; tomas: Toma[] }
 /**
  * Capture by stages (Costa Arauco): the stages depend on the kind of location (catalogue «grupo»), each stage has its
  * guided shots, and photos are named <prefijo>-<ubicación>-<etapa>-<AAAAMMDD>-<hhmmss>-<n>.<ext> inside
- * <raíz>/<carpeta de la zona>/Fotos/<ubicación>/<etapa>/. Without it the app works as for DPR.
+ * <raíz>/<carpetaFotos>/[_PILOTO_CAPTURA/]<zona>/<ubicación>/<etapa>/. Without it the app works as for DPR.
  */
 export interface CapturaPorEtapas {
   prefijo: string;
-  /** Folder of each zone in Dropbox (the «frente» folders of Operaciones). */
-  carpetasZona: Record<string, string>;
+  /** Photos folder, relative to the root (Costa Arauco: Nucleo/Fotos, CAR-01-ES-003 §3.4). */
+  carpetaFotos: string;
   etapas: Record<string, Etapa[]>;
 }
 
@@ -116,6 +116,11 @@ export interface EvidenciasConfig {
   capturaPorEtapas?: CapturaPorEtapas;
   /** Dropbox folders the app and the server never read or write, whatever the configuration says. */
   rutasProhibidas?: string[];
+  /**
+   * No phone ever holds a Dropbox credential: every upload, staff included, goes through a one-file link the server
+   * issues after checking the role, company and zone (Costa Arauco, CAR-01-ES-003 rule 13). The token route refuses.
+   */
+  soloEnlaces?: boolean;
   env: {
     /** Root by name (DPR). */
     raiz?: string;
@@ -129,7 +134,10 @@ export interface EvidenciasConfig {
     colaParte: string;
     colaLevantamiento: string;
     verTodo: string;
-    /** Own Dropbox app; unset vars fall back to the shared DROPBOX_APP_KEY/APP_SECRET/REFRESH_TOKEN. */
+    /**
+     * The project's own Dropbox identity (Costa Arauco: a technical account that only reaches its folder). When set,
+     * only these vars are used: never the company's shared app, which reaches everything.
+     */
     dropbox?: { appKey: string; appSecret: string; refreshToken: string };
   };
 }
@@ -148,8 +156,8 @@ const doc = (codigo: string, label: string): Toma => ({ codigo, label, tipo: 'do
 /** Costa Arauco's stages and guided shots per kind of location (CAR-01-ES-001 §4.1). */
 const CAPTURA_CAR: CapturaPorEtapas = {
   prefijo: 'CAR',
-  // Names to confirm against Operaciones before the pilot (CAR-01-ES-001 §3.2).
-  carpetasZona: { R160: 'Ruta 160', LPR: 'Peajes LPR', CPD: 'CPD y centros de monitoreo' },
+  // Inside the app's folder, in the zone only its technical account reaches (CAR-01-ES-003 §3.4).
+  carpetaFotos: 'Nucleo/Fotos',
   etapas: {
     captura: [
       { codigo: 'E00', label: 'Condición inicial', tomas: [foto('1', 'Orientación norte'), foto('2', 'Orientación sur'), foto('3', 'Orientación oriente'), foto('4', 'Orientación poniente'), foto('5', 'Empalme o luminaria existente'), foto('6', 'Calzada y berma'), foto('7', 'Daños preexistentes')] },
@@ -309,10 +317,14 @@ export const PROJECTS: Project[] = [
       // The Director jefe ejecutivo del proyecto (CAR-01-ES-003 §4).
       verTodo: ['cmejias@visionaria.cl'],
       capturaPorEtapas: CAPTURA_CAR,
-      // The Sala is never read or written (rule 6 of CAR-01-ES-003).
-      rutasProhibidas: ['/Proyectos/2026-Sala_CostaArauco'],
+      // The app only works in its own folder: never the Sala nor Operaciones (rule 6 of CAR-01-ES-003). Its technical
+      // account cannot reach them either; this is the second lock.
+      rutasProhibidas: ['/Proyectos/2026-Sala_CostaArauco', '/Proyectos/2026-CAR_OPERACIONES'],
+      soloEnlaces: true,
       env: {
         raizId: 'PROYECTO_CAR_DROPBOX_ID',
+        // The app's technical Dropbox account (CAR-01-ES-003 §3.4), member only of the app's folder.
+        dropbox: { appKey: 'PROYECTO_CAR_DROPBOX_APP_KEY', appSecret: 'PROYECTO_CAR_DROPBOX_APP_SECRET', refreshToken: 'PROYECTO_CAR_DROPBOX_REFRESH_TOKEN' },
         alias: 'PROYECTO_CAR_DROPBOX_ALIAS',
         piloto: 'PROYECTO_CAR_PILOTO',
         colaParte: 'PROYECTO_CAR_COLA_PARTE',

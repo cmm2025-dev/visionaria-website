@@ -109,11 +109,13 @@ const cachedPathRoot = new Map<string, string>();
 
 function requireDropboxEnv(project: Project): Credenciales {
   const propias = project.evidencias?.env.dropbox;
-  const appKey = (propias && process.env[propias.appKey]) || process.env.DROPBOX_APP_KEY;
-  const appSecret = (propias && process.env[propias.appSecret]) || process.env.DROPBOX_APP_SECRET;
-  const refreshToken = (propias && process.env[propias.refreshToken]) || process.env.DROPBOX_REFRESH_TOKEN;
+  // A project with its own Dropbox identity never falls back to the company's shared app, which reaches everything.
+  const appKey = propias ? process.env[propias.appKey] : process.env.DROPBOX_APP_KEY;
+  const appSecret = propias ? process.env[propias.appSecret] : process.env.DROPBOX_APP_SECRET;
+  const refreshToken = propias ? process.env[propias.refreshToken] : process.env.DROPBOX_REFRESH_TOKEN;
   if (!appKey || !appSecret || !refreshToken) {
-    throw new Error('Dropbox no está configurado todavía (faltan DROPBOX_APP_KEY/APP_SECRET/REFRESH_TOKEN).');
+    const faltan = propias ? `${propias.appKey}/${propias.appSecret}/${propias.refreshToken}` : 'DROPBOX_APP_KEY/APP_SECRET/REFRESH_TOKEN';
+    throw new Error(`Dropbox no está configurado todavía (faltan ${faltan}).`);
   }
   return { appKey, appSecret, refreshToken };
 }

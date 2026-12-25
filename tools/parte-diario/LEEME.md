@@ -145,6 +145,12 @@ servicio cambia por el id fijo de la carpeta raíz (hoy «COAR-Gestion») antes 
 `comunas.json` y `proyecto.json` empiezan con `/CAR`, y las rutas de fotos que llegan de la app también, junto con el id
 de cada archivo. Mover o renombrar la carpeta en Dropbox no obliga a cambiar nada ni a correr `reenlazar`.
 
+**Acceso acotado (CAR-01-ES-003 §3.4):** el servicio de CAR usa la cuenta técnica de Dropbox de la app, que solo es
+miembro de su carpeta, y además se impone tres candados: `PARTE_SOLO_DENTRO=/CAR` (nada fuera de la carpeta de la app),
+`PARTE_SOLO_LECTURA=/CAR/Entrada` (lee lo que publica el equipo pero nunca lo modifica ni lo mueve) y
+`PARTE_RUTAS_PROHIBIDAS` (la Sala y Operaciones). Las colas, fotos, estado y respaldos van en `/CAR/Nucleo/…`; las
+planillas que escribe, en `/CAR/Salida/…` (piloto: `/CAR/Salida/_PILOTO/`).
+
 Todos los comandos llevan `-p car-parte` (por ejemplo `docker compose -p car-parte exec parte python3 -m parte estado
 --comuna CPD`). `PARTE_RUTAS_PROHIBIDAS` hace que cualquier operación sobre la Sala falle antes de llegar a Dropbox.
 Las zonas son `R160`, `LPR` y `CPD`; mientras dure el piloto, las colas son las de `_Colas/Parte diario/_PILOTO/<Zona>`.

@@ -207,7 +207,7 @@ export async function configApp(req: NextRequest, slug: string) {
     proyecto: project.slug,
     completo,
     externo,
-    subida: completo ? 'token' : externo ? 'enlace' : null,
+    subida: externo || (completo && project.evidencias.soloEnlaces) ? 'enlace' : completo ? 'token' : null,
     zonas,
     areas: completo ? ['captura', 'registros', ...(project.evidencias.levantamiento ? ['levantamiento'] : []), ...(calidad || todo ? ['calidad'] : [])]
       : externo ? ['captura', 'registros'] : ['calidad'],
@@ -217,7 +217,8 @@ export async function configApp(req: NextRequest, slug: string) {
     parteQueue: raiz ? evidenciasParteQueue(project) : null,
     levantamientoQueue: completo && raiz ? evidenciasLevantamientoQueue(project) : null,
     verTodo: todo,
-    alias: completo ? evidenciasAlias(project) : [],
+    // Aliases only matter to a phone that calls Dropbox itself (with a token); with links the server applies them.
+    alias: completo && !project.evidencias.soloEnlaces ? evidenciasAlias(project) : [],
     verPorUbicar: todo,
   });
 }
@@ -230,7 +231,9 @@ export async function configApp(req: NextRequest, slug: string) {
 export async function tokenDropbox(req: NextRequest, slug: string) {
   const project = proyectoEvidencias(req, slug);
   if (!project) return noExiste();
-  // Only staff: an external account never gets a token (it reaches the whole Dropbox app), it uploads by links.
+  // Only staff: an external account never gets a token (it reaches the whole Dropbox app), it uploads by links. In a
+  // project where no phone holds a credential (Costa Arauco), nobody gets one.
+  if (project.evidencias.soloEnlaces) return NextResponse.json({ error: 'Este proyecto envía con enlaces por archivo.' }, { status: 403 });
   if (!(await requireEvidenciasTech(req, project))) return sinAcceso();
   try {
     const { token, expiresAt, pathRoot } = await mintDropboxToken(project);
@@ -291,36 +294,51 @@ const ARCHIVO_REGISTRO = /^[A-Za-z0-9._-]{1,150}\.json$/i;
 const PILOTO_FOTOS = '_PILOTO_CAPTURA';
 const PILOTO_COLA = '_PILOTO';
 
+/** The zones a person may send to: an external supervisor its own; staff, every zone of the project. */
+function zonasDeSubida(project: ConEvidencias, acceso: AccesoEvidencias): string[] {
+  return acceso.externo ? project.comunas.filter(z => acceso.persona?.comunas.includes(z)) : acceso.completo ? project.comunas : [];
+}
+
 /**
- * Where an external field supervisor may write, or why not. Only:
- *  - photos: <raíz>/<carpeta de una de sus zonas>/Fotos/[_PILOTO_CAPTURA/]<ubicación de esa zona>/<etapa de esa ubicación>/<foto>
- *    (without capture by stages: <raíz>/<zona>/Fotos/[_PILOTO_CAPTURA/]<foto>);
+ * Where a person may write through an upload link, or why not. Only:
+ *  - photos, with capture by stages: <raíz>/<carpetaFotos>/[_PILOTO_CAPTURA/]<una de sus zonas>/<ubicación de esa zona>/
+ *    <etapa de esa ubicación>/<foto>; without it: <raíz>/<zona>/Fotos/[_PILOTO_CAPTURA/]<foto>;
  *  - records: <cola del parte diario>/[_PILOTO/]<una de sus zonas>/<registro>.json.
- * The pilot folders are required in pilot mode and refused outside it. 200 characters at most (rule 21 of the Sala).
+ * Nothing else: never the folders the team publishes (Entrada) nor anything outside the root. The pilot folders are
+ * required in pilot mode and refused outside it. 200 characters at most (rule 21 of the Sala).
  */
-function motivoRutaExterna(project: ConEvidencias, acceso: AccesoEvidencias, ruta: string): string | null {
+function motivoRutaSubida(project: ConEvidencias, acceso: AccesoEvidencias, ruta: string): string | null {
   if (ruta.length > 200) return 'La ruta supera los 200 caracteres.';
   if (!ruta.startsWith('/') || ruta.includes('..') || ruta.includes('//') || /[\\\u0000-\u001f]/.test(ruta)) return 'La ruta no es válida.';
   if (rutaProhibida(project, ruta)) return 'La ruta está en una carpeta prohibida.';
   const raiz = evidenciasRoot(project)?.replace(/\/+$/, '');
   const cola = evidenciasParteQueue(project);
   const piloto = evidenciasPilotMode(project);
-  const zonas = project.comunas.filter(z => acceso.persona?.comunas.includes(z));
+  const zonas = zonasDeSubida(project, acceso);
   const etapas = project.evidencias.capturaPorEtapas;
   const minus = ruta.toLowerCase();
+  if (raiz && etapas) {
+    // Capture by stages: <carpetaFotos>/[_PILOTO_CAPTURA/]<zona>/<ubicación>/<etapa>/<foto>.
+    const fotos = `${raiz}/${etapas.carpetaFotos.replace(/^\/+|\/+$/g, '')}/`;
+    if (minus.startsWith(fotos.toLowerCase())) {
+      const partes = ruta.slice(fotos.length).split('/');
+      if ((partes[0] === PILOTO_FOTOS) !== piloto) return piloto ? 'En modo piloto, las fotos van a _PILOTO_CAPTURA.' : 'La carpeta piloto no está activa.';
+      if (piloto) partes.shift();
+      if (partes.length !== 4 || !ARCHIVO_FOTO.test(partes[3])) return 'La ruta de la foto no es válida.';
+      if (!zonas.includes(partes[0])) return 'Solo puedes enviar a las carpetas de tus zonas.';
+      const ubicacion = catalogo(project).find(u => u.code === partes[1] && u.commune === partes[0]);
+      if (!ubicacion) return 'La ubicación no es de esa zona.';
+      if (!(etapas.etapas[ubicacion.grupo ?? ''] ?? []).some(e => e.codigo === partes[2])) return 'La etapa no corresponde a la ubicación.';
+      return null;
+    }
+  }
   for (const zona of zonas) {
-    const carpeta = etapas?.carpetasZona[zona] ?? zona;
-    const fotos = raiz ? `${raiz}/${carpeta}/Fotos/` : null;
+    const fotos = raiz && !etapas ? `${raiz}/${zona}/Fotos/` : null;
     if (fotos && minus.startsWith(fotos.toLowerCase())) {
       const partes = ruta.slice(fotos.length).split('/');
       if ((partes[0] === PILOTO_FOTOS) !== piloto) return piloto ? 'En modo piloto, las fotos van a _PILOTO_CAPTURA.' : 'La carpeta piloto no está activa.';
       if (piloto) partes.shift();
-      if (!etapas) return partes.length === 1 && ARCHIVO_FOTO.test(partes[0]) ? null : 'La ruta de la foto no es válida.';
-      if (partes.length !== 3 || !ARCHIVO_FOTO.test(partes[2])) return 'La ruta de la foto no es válida.';
-      const ubicacion = catalogo(project).find(u => u.code === partes[0] && u.commune === zona);
-      if (!ubicacion) return 'La ubicación no es de tus zonas.';
-      if (!(etapas.etapas[ubicacion.grupo ?? ''] ?? []).some(e => e.codigo === partes[1])) return 'La etapa no corresponde a la ubicación.';
-      return null;
+      return partes.length === 1 && ARCHIVO_FOTO.test(partes[0]) ? null : 'La ruta de la foto no es válida.';
     }
     for (const base of cola ? [`${cola}/${zona}/`, `${cola}/${PILOTO_COLA}/${zona}/`] : []) {
       if (!minus.startsWith(base.toLowerCase())) continue;
@@ -340,8 +358,8 @@ export async function subidaApp(req: NextRequest, slug: string) {
   if (!project) return noExiste();
   const acceso = await accesoEvidencias(req, project);
   if (!acceso) return sinAcceso();
-  // Staff upload with their token; links are only for external accounts.
-  if (!acceso.externo) return NextResponse.json({ error: 'forbidden' }, { status: 403 });
+  // Links are for external accounts and, in a project where no phone holds a credential, for staff too.
+  if (!acceso.externo && !(acceso.completo && project.evidencias.soloEnlaces)) return NextResponse.json({ error: 'forbidden' }, { status: 403 });
   if (req.headers.get('sec-fetch-site') && req.headers.get('sec-fetch-site') !== 'same-origin') {
     return NextResponse.json({ error: 'forbidden' }, { status: 403 });
   }
@@ -349,7 +367,7 @@ export async function subidaApp(req: NextRequest, slug: string) {
   const ruta = typeof body?.ruta === 'string' ? body.ruta : '';
   const hash = typeof body?.hash === 'string' ? body.hash : '';
   if (!/^[0-9a-f]{64}$/.test(hash)) return NextResponse.json({ error: 'Falta la huella del archivo.' }, { status: 400 });
-  const motivo = (await raizSegura(project)) ? motivoRutaExterna(project, acceso, ruta) : 'La raíz del proyecto está en una carpeta prohibida.';
+  const motivo = (await raizSegura(project)) ? motivoRutaSubida(project, acceso, ruta) : 'La raíz del proyecto está en una carpeta prohibida.';
   if (motivo) {
     console.warn(`${project.slug}: subida rechazada a ${acceso.email}: ${motivo} (${ruta.slice(0, 200)})`);
     return NextResponse.json({ error: motivo }, { status: 403 });

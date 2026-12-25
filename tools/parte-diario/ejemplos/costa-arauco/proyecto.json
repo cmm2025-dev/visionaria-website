@@ -55,7 +55,7 @@
     "2028-12-25"
   ],
   "libro": {
-    "cola": "/CAR/_Colas/Comunicaciones",
+    "cola": "/CAR/Nucleo/Colas/Comunicaciones",
     "direccion": [
       "cmejias@visionaria.cl"
     ],

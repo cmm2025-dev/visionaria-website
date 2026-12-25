@@ -182,7 +182,8 @@ etiqueta: todas las rutas empiezan con ella, y se cambia por el id justo antes d
 | `PROYECTO_CAR_GESTION` | Director, Administrador de Contrato y Jefe de Proyecto |
 | `PROYECTO_CAR_TERRENO` | Terreno interno (hoy, el Jefe de Proyecto) |
 | `PROYECTO_CAR_DROPBOX_ID` | `id:_zcv9S0iaooAAAAAAAAAAg` (el id fijo de la carpeta raíz, hoy «COAR-Gestion») |
-| `PROYECTO_CAR_COLA_PARTE` | `_Colas/Parte diario` (relativa a la raíz) |
+| `PROYECTO_CAR_COLA_PARTE` | `Nucleo/Colas/Parte diario` (relativa a la raíz) |
+| `PROYECTO_CAR_DROPBOX_APP_KEY`, `PROYECTO_CAR_DROPBOX_APP_SECRET`, `PROYECTO_CAR_DROPBOX_REFRESH_TOKEN` | La cuenta técnica de la app (ES-003 §3.4). Sin ellas, CAR no llama a Dropbox: nunca usa la app de la empresa |
 | `PROYECTO_CAR_PILOTO` | `1` durante el piloto |
 | `PROYECTO_CAR_PANEL_TOKEN` | 32 caracteres o más, distinto del de DPR (el mismo en el `.env` del servicio de CAR) |
 

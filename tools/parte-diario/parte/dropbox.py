@@ -6,8 +6,13 @@ cambia si se renombra o se mueve. Así las rutas configuradas (comunas.json, .en
 después de renombrar la carpeta, sin tocarlas.
 
 Rutas prohibidas (PARTE_RUTAS_PROHIBIDAS): carpetas que el servicio nunca lee ni escribe, varias separadas por «;». En
-Costa Arauco, la Sala (/Proyectos/2026-Sala_CostaArauco). Cualquier operación sobre ellas falla antes de llegar a
-Dropbox, aunque una ruta de la configuración apunte ahí por error."""
+Costa Arauco, la Sala y Operaciones. Cualquier operación sobre ellas falla antes de llegar a Dropbox, aunque una ruta de
+la configuración apunte ahí por error.
+
+Solo dentro (PARTE_SOLO_DENTRO): si se define, el servicio no opera fuera de esas carpetas (Costa Arauco: /CAR, la
+carpeta de la app). Solo lectura (PARTE_SOLO_LECTURA): carpetas que el servicio lee pero nunca modifica (Costa Arauco:
+/CAR/Entrada, lo que publica el equipo). Las rutas que devuelve Dropbox, con el nombre real de la carpeta, se traducen
+de vuelta a la etiqueta del alias antes de revisarlas."""
 import json
 import os
 import urllib.error
@@ -17,6 +22,10 @@ import urllib.request
 
 class RutaProhibida(RuntimeError):
     pass
+
+
+# Lo que solo lee en Dropbox; cualquier otra llamada se trata como escritura.
+LECTURAS = {'files/get_metadata', 'files/list_folder', 'files/list_folder/continue', 'files/download', 'files/get_temporary_link'}
 
 
 def prohibidas_desde(texto):
@@ -74,7 +83,10 @@ class Dropbox:
         self.raiz = None
         self.alias = alias_desde(os.environ.get('PARTE_DROPBOX_ALIAS', ''))
         self.prohibidas = prohibidas_desde(os.environ.get('PARTE_RUTAS_PROHIBIDAS', ''))
-        self._alias_revisados = not (self.alias and self.prohibidas)
+        self.solo_dentro = prohibidas_desde(os.environ.get('PARTE_SOLO_DENTRO', ''))
+        self.solo_lectura = prohibidas_desde(os.environ.get('PARTE_SOLO_LECTURA', ''))
+        self._reales = {}    # etiqueta del alias → ruta real de su carpeta, en minúsculas
+        self._alias_revisados = not self.alias
 
     def _revisar_alias(self):
         """Un alias apunta a un identificador, que puede estar en cualquier parte: antes de la primera operación se
@@ -91,12 +103,32 @@ class Dropbox:
             if es_prohibida(real, self.prohibidas):
                 self._alias_revisados = False
                 raise RutaProhibida('El alias %s apunta a una carpeta prohibida: %s' % (prefijo, real))
+            self._reales[prefijo] = real.rstrip('/').lower()
 
-    def vigilar(self, *rutas):
+    def logica(self, ruta):
+        """La ruta con la etiqueta del alias: deshace la traducción a «id:…» y el nombre real que devuelve Dropbox."""
+        if not isinstance(ruta, str):
+            return ruta
+        bajo = ruta.lower()
+        for prefijo, ident in self.alias:
+            for origen in (ident.lower(), self._reales.get(prefijo)):
+                if origen and (bajo == origen or bajo.startswith(origen + '/')):
+                    return prefijo + ruta[len(origen):]
+        return ruta
+
+    def vigilar(self, *rutas, escritura=False):
         self._revisar_alias()
         for ruta in rutas:
+            if not isinstance(ruta, str):
+                continue
             if es_prohibida(ruta, self.prohibidas):
                 raise RutaProhibida('Ruta prohibida (PARTE_RUTAS_PROHIBIDAS): %s' % ruta)
+            logica = self.logica(ruta)
+            if self.solo_dentro and not es_prohibida(logica, self.solo_dentro) and not any(
+                    ident.lower() == ruta.lower() for _, ident in self.alias):
+                raise RutaProhibida('Fuera de la carpeta de la app (PARTE_SOLO_DENTRO): %s' % ruta)
+            if escritura and es_prohibida(logica, self.solo_lectura):
+                raise RutaProhibida('Carpeta de solo lectura (PARTE_SOLO_LECTURA): %s' % ruta)
 
     def _pedir(self, url, datos, cabeceras):
         req = urllib.request.Request(url, data=datos, headers=cabeceras, method='POST')
@@ -138,7 +170,8 @@ class Dropbox:
 
     def rpc(self, ruta, cuerpo):
         self.vigilar(*(cuerpo.get(k) for k in ('path', 'from_path', 'to_path')),
-                     (cuerpo.get('commit_info') or {}).get('path') if isinstance(cuerpo.get('commit_info'), dict) else None)
+                     (cuerpo.get('commit_info') or {}).get('path') if isinstance(cuerpo.get('commit_info'), dict) else None,
+                     escritura=ruta not in LECTURAS)
         cuerpo = {k: self.resolver(v) if k in ('path', 'from_path', 'to_path') else v for k, v in cuerpo.items()}
         if isinstance(cuerpo.get('commit_info'), dict):
             cuerpo['commit_info'] = {**cuerpo['commit_info'], 'path': self.resolver(cuerpo['commit_info'].get('path'))}
@@ -164,7 +197,7 @@ class Dropbox:
 
     def subir(self, ruta, datos, modo='add', sobrescribir=False):
         """modo: 'add' (falla si existe), 'overwrite', o {'.tag':'update','update':rev} (falla si cambió)."""
-        self.vigilar(ruta)
+        self.vigilar(ruta, escritura=True)
         arg = {'path': self.resolver(ruta), 'mode': modo, 'autorename': False, 'mute': True, 'strict_conflict': not sobrescribir}
 
         def ir():

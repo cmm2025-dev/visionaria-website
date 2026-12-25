@@ -14,7 +14,7 @@ Las fechas objetivo son las del traspaso; las de las fases son internas de desar
 
 | Entrega | Objetivo | Estado | Avance |
 |---|---|---|---|
-| E0 · Varios proyectos | 08-01-2027 | ✅ en producción | 4/4 fases |
+| E0 · Varios proyectos y acceso acotado | 08-01-2027 | 🔄 código listo; falta la cuenta técnica y los permisos en Dropbox | 5/6 fases |
 | E1 · CAR base y terreno externo | Piloto semana del 11-01-2027 | 🔄 web en producción; falta servicio y prueba real | 5/7 fases |
 | E2 · Comunicaciones, plazos, hechos e instrucciones | 15-02-2027 | 🔄 en curso | 2/7 fases |
 | E3 · Personal habilitado | 15-02-2027 | ⏳ | 0/4 fases |
@@ -46,7 +46,10 @@ Servicio de oficina ◄───┘  asigna folio y hora del servidor, calcula l
 
 ---
 
-## E0 · Arquitectura con varios proyectos ✅
+## E0 · Varios proyectos y acceso acotado 🔄
+
+El traspaso actualizado (ES-003 §3.4) agrega a E0 el acceso acotado: cuenta técnica de Dropbox propia de la app, tres
+zonas (`Nucleo`, `Entrada`, `Salida`) dentro de la carpeta de la app y ninguna credencial en los teléfonos.
 
 | Fase | Contenido | Estado |
 |---|---|---|
@@ -54,8 +57,17 @@ Servicio de oficina ◄───┘  asigna folio y hora del servidor, calcula l
 | E0.2 | Panel y latidos por proyecto, con token propio | ✅ 25-12-2026 |
 | E0.3 | App por proyecto (`/api/evidencias/p/<slug>`), almacenamiento separado en el teléfono | ✅ 25-12-2026 |
 | E0.4 | Pruebas de aislamiento repetibles | ✅ 25-12-2026 |
+| E0.5 | **Acceso acotado en el código:** CAR usa solo su cuenta técnica (nunca la app de la empresa); nadie recibe token, todos suben por enlace de un archivo; fotos en `Nucleo/Fotos/<zona>/…` y colas en `Nucleo/Colas/…`; la app y el servicio no escriben en `Entrada`, no salen de la carpeta de la app y no tocan la Sala ni Operaciones | ✅ 25-12-2026 |
+| E0.6 | **Acceso acotado en Dropbox:** cuenta técnica, `Nucleo` restringido a ella, edición en `Entrada` y lectura en `Salida` para el equipo; prueba real contra la Sala y Operaciones | ⛔ pendientes 11 a 14 del traspaso |
 
-**Criterios:** DPR sigue igual · CAR se carga solo desde `PROJECTS` · aislamiento en verde. Cumplidos.
+**Criterios de aceptación (traspaso):**
+- [x] DPR en producción sigue igual (regresión en verde).
+- [x] CAR se carga solo desde `PROJECTS`.
+- [x] Aislamiento entre proyectos, teléfonos y colas (pruebas automáticas).
+- [ ] La cuenta técnica no puede leer ni escribir fuera de la carpeta de la app (E0.6: prueba con Dropbox real). En el código ya hay dos candados más: rutas prohibidas y «solo dentro», en la app y en el servicio.
+- [x] Ningún teléfono guarda una credencial de Dropbox (el servidor niega el token en CAR; probado en el navegador).
+- [ ] Un enlace emitido para una zona no permite escribir en otra: el servidor solo emite enlaces para rutas de las zonas de la persona (probado); que Dropbox respete la ruta del enlace se confirma en E0.6.
+- [x] La app no modifica nada en `Entrada`: el servidor no emite enlaces ahí y el servicio rechaza toda escritura (probado).
 
 ---
 
@@ -69,10 +81,12 @@ Servicio de oficina ◄───┘  asigna folio y hora del servidor, calcula l
 | E1.4 | Raíz por id de Dropbox, guardia de la Sala | ✅ 25-12-2026 |
 | E1.5 | Publicación en `main` | ✅ 25-12-2026 (`ceac6db`) |
 | E1.6 | Segunda instancia del servicio (`car-parte`) y revisión de las planillas `CAR-04-PL-00x` | ⛔ servidor conectado, planillas |
-| E1.7 | Piloto en el frente CPD con Dropbox real | ⛔ variables de Vercel, carpetas en COAR-Gestion, supervisores cargados |
+| E1.7 | Piloto en el frente CPD con Dropbox real | ⛔ variables de Vercel, cuenta técnica, supervisores cargados |
+| E1.8 | Lectura de `Entrada`: listas del parte diario y extracto del registro maestro (hojas «Puntos» y «Feriados»), publicados por el servicio en `Nucleo/Estado/` para la app | ⛔ formato de los archivos (un ejemplo de cada uno) |
 
 **Criterios de aceptación (traspaso):**
-- [ ] Un supervisor externo captura sin señal, envía al recuperarla, y el registro llega a la planilla de su frente (E1.7).
+- [ ] Un supervisor externo captura sin señal, envía al recuperarla, y el registro llega a la planilla de su frente, en `Salida/Planillas de terreno/` (E1.7).
+- [ ] Las listas del parte diario se leen de `Entrada/Listas del parte diario/` (E1.8).
 - [x] No ve registros de otra empresa ni de otra zona, ni los módulos de gestión (pruebas automáticas).
 - [x] Al vencer su fecha de término pierde el acceso (pruebas automáticas).
 
@@ -86,7 +100,7 @@ Base: ES-002 §3 y ES-001 §7. Es la entrega más grande; se divide así:
 |---|---|---|
 | E2.1 | **Motor de plazos:** fecha límite de cada tipo de plazo de `plazos.json` (días hábiles y corridos, «antes de», inmediato, fijado por el documento, mensual, estado de pago siguiente), feriados, semáforo y alertas a 5 y 2 días hábiles (criterio interno). Pruebas unitarias | ✅ 25-12-2026 |
 | E2.2 | **Libro en el servicio:** tablas `comunicaciones`, `com_documentos`, `com_eventos`, `plazos` y `feriados`; folios `CAR-CL-`, `CAR-INT-`, `CAR-EXT-` y `COAR-<n>` correlativos sin huecos; huella SHA-256 y hora del servidor; estados y «Vencida» automática; correcciones como folio nuevo que cita al anterior | ✅ 25-12-2026 |
-| E2.3 | **Cola de correspondencia:** `_Colas/Correspondencia/` recibe `.eml` y `.msg` enviados y recibidos, que se registran con folio, huella y fecha de efecto (cl. 36.1). Feriados leídos de `CAR-01-RG-001` (hoja «Feriados») | ⛔ registro maestro en Operaciones |
+| E2.3 | **Correspondencia:** el servicio registra las copias que el Administrador deja en `Entrada/Correspondencia/` (`.eml` y `.msg`), con folio, huella y fecha de efecto (cl. 36.1); las reconoce por su huella y no las mueve. Feriados leídos del extracto del registro maestro (E1.8) | ⛔ extracto publicado y ejemplo de correo |
 | E2.4 | **Intranet «Comunicaciones»** (solo `gestion`): libro, plazos con semáforo, búsqueda, ficha del folio y alta o cambio de estado, que viajan al servicio por la cola | ⏳ |
 | E2.5 | **Hechos e instrucciones:** pantalla en la app (`tecnico` registra sin ver el listado; `terreno_externo` no la ve), cola `_Colas/Hechos/`, tablas `hechos` y `hecho_envios`; correo INT al crearse; aviso a los 20 días de un hecho (la ampliación vence el día 30) y 2 días antes del vencimiento de una instrucción; un hecho abre su folio y su plazo | ⏳ |
 | E2.6 | **Expediente por tema e importación:** exportación ordenada de folios y documentos de un hecho, multa o reclamo; importación del libro llevado fuera del sistema, con sus fechas originales | ⏳ |
@@ -102,7 +116,7 @@ Base: ES-002 §3 y ES-001 §7. Es la entrega más grande; se divide así:
 - [ ] Importa el libro llevado fuera del sistema, conservando las fechas originales (E2.6).
 - [ ] Ningún correo sale a COAR ni al Inspector Fiscal (pruebas de `correo.py`, ya existentes, y nuevas de E2.5).
 
-**Dependencias externas:** el registro maestro `CAR-01-RG-001` en Operaciones (los feriados de 2027 y 2028 ya están cargados en la configuración) · modelos de carta `CAR-09-MD-001`
+**Dependencias externas:** el extracto del registro maestro en `Entrada/Registro maestro/` (mientras tanto, los feriados de 2027 y 2028 están en la configuración) · modelos de carta `CAR-09-MD-001`
 (pendiente 4 de la Sala; no bloquean, el libro funciona sin ellos).
 
 ---
@@ -178,6 +192,7 @@ Una línea por avance, la más reciente arriba. Incluye lo hecho, lo probado y l
 
 | Fecha | Fase | Avance |
 |---|---|---|
+| 25-12-2026 | E0.5 | Traspaso actualizado (ES-003 §3.4, acceso acotado). En el código: CAR solo con su cuenta técnica (sin respaldo de la app de la empresa); nadie recibe token de Dropbox, todos suben por enlace de un archivo (también terreno y gestión); fotos en `Nucleo/Fotos/<zona>/<ubicación>/<etapa>`, colas en `Nucleo/Colas/…`; el servidor no emite enlaces fuera de esas carpetas (ni en `Entrada`, `Salida`, la Sala u Operaciones); el servicio no sale de `/CAR` (`PARTE_SOLO_DENTRO`), no modifica `Entrada` (`PARTE_SOLO_LECTURA`) y traduce las rutas reales de Dropbox a la etiqueta antes de revisarlas. 90 pruebas de aislamiento y 4 nuevas del servicio en verde. Falta la parte de Dropbox (E0.6) |
 | 25-12-2026 | E2.3 (parcial) | Feriados de 2027 recibidos (17, de los que 10 descuentan días hábiles) y cargados. Revisados: días de la semana, Viernes Santo desde la Pascua (28-03-2027), traslados al 28-06 y 11-10, 31-10 sin traslado y feriado adicional del 17-09 (Ley 20.983). 5 pruebas nuevas (27 del motor en verde). Con la firma del 28-12-2026: CTAIMA vence el 31-12-2026, pólizas el 05-01-2027 y cronograma el 12-01-2027 |
 | 25-12-2026 | E2.3 (parcial) | Feriados de 2028 recibidos de la Dirección (16, de los que 12 descuentan días hábiles) y cargados en `ejemplos/costa-arauco/proyecto.json`. Revisados: día de la semana de cada uno, Viernes Santo desde la Pascua (16-04-2028) y traslados de las leyes 19.668 y 20.299. 4 pruebas nuevas con esos datos (22 del motor en verde). Faltan los de 2027 y el registro maestro en Operaciones. A revisar con el calendario oficial a fines de 2027 |
 | 25-12-2026 | E2.2 | Libro de comunicaciones en el servicio (`parte/comunicaciones.py`, tablas en `schema.sql`): folios `CAR-CL/INT/EXT-0001` y `COAR-<n>` correlativos sin huecos; la base rechaza modificar, borrar o vaciar el libro; hora del servidor y huella SHA-256 encadenada en cada folio y evento, con `parte libro-verificar`; estados de ES-002 §3.2 que solo avanzan, aprobación de la Dirección en decisiones mayores y firma del Administrador registradas solo por ellos, acuse con fecha y medio; «Vencida» automática; correcciones como folio nuevo; plazos con el motor de E2.1; alertas INT a 5 y 2 días hábiles, una vez, solo a `destinatarios.plazos`; cola de solicitudes firmadas con HMAC (el token del panel del proyecto). 15 pruebas contra PostgreSQL real, 43 en total en verde |

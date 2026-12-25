@@ -19,7 +19,8 @@ const BASE = `http://localhost:${PUERTO}`;
 // CAR's root goes by the folder's fixed Dropbox id: «/CAR» is only the label every path starts with.
 const RAIZ_CAR = '/CAR';
 const ID_RAIZ_CAR = 'id:_zcv9S0iaooAAAAAAAAAAg';
-const COLA_CAR = `${RAIZ_CAR}/_Colas/Parte diario`;
+const COLA_CAR = `${RAIZ_CAR}/Nucleo/Colas/Parte diario`;
+const FOTOS_CAR = `${RAIZ_CAR}/Nucleo/Fotos/_PILOTO_CAPTURA`;
 
 // Cuentas ficticias. «externo» es una cuenta provisoria de subcontratista en el dominio de la empresa (regla 12).
 const U = {
@@ -66,7 +67,7 @@ const env = {
   EVIDENCIAS_PARTE_COLA: '/Proyectos/2026-DPR-ANF_OPERACIONES/Común/Cola parte diario',
   PROYECTO_CAR_DROPBOX_ID: ID_RAIZ_CAR,
   // Relative to the root, so it follows the root by id.
-  PROYECTO_CAR_COLA_PARTE: '_Colas/Parte diario',
+  PROYECTO_CAR_COLA_PARTE: 'Nucleo/Colas/Parte diario',
 };
 for (const k of Object.keys(env)) if (env[k] === '') delete env[k];
 
@@ -127,11 +128,12 @@ async function http() {
 
   console.log('Token de Dropbox (solo personal interno de su proyecto)');
   ver('terreno DPR lo pide en DPR', pasaAutorizacion((await pedir(U.tdpr, '/api/evidencias/dropbox-token')).status));
-  ver('terreno DPR no lo obtiene en CAR', (await pedir(U.tdpr, '/api/evidencias/p/costa-arauco/dropbox-token')).status === 401);
-  ver('terreno CAR lo pide en CAR', pasaAutorizacion((await pedir(U.tcar, '/api/evidencias/p/costa-arauco/dropbox-token')).status));
+  ver('terreno DPR no lo obtiene en CAR', [401, 403].includes((await pedir(U.tdpr, '/api/evidencias/p/costa-arauco/dropbox-token')).status));
+  ver('en CAR nadie recibe token, ni el personal interno', (await pedir(U.tcar, '/api/evidencias/p/costa-arauco/dropbox-token')).status === 403);
+  ver('ni gestión', (await pedir(U.gcar, '/api/evidencias/p/costa-arauco/dropbox-token')).status === 403);
   ver('terreno CAR no lo obtiene en DPR', (await pedir(U.tcar, '/api/evidencias/dropbox-token')).status === 401);
-  ver('externo no lo obtiene', (await pedir(U.externo, '/api/evidencias/p/costa-arauco/dropbox-token')).status === 401);
-  ver('externo que además está en la lista de terreno no lo obtiene', (await pedir(U.externoEnLista, '/api/evidencias/p/costa-arauco/dropbox-token')).status === 401);
+  ver('externo no lo obtiene', (await pedir(U.externo, '/api/evidencias/p/costa-arauco/dropbox-token')).status >= 401);
+  ver('externo que además está en la lista de terreno no lo obtiene', (await pedir(U.externoEnLista, '/api/evidencias/p/costa-arauco/dropbox-token')).status >= 401);
 
   console.log('Configuración del externo');
   const cfg = (await pedir(U.externo, '/api/evidencias/p/costa-arauco/config')).json ?? {};
@@ -145,29 +147,35 @@ async function http() {
   console.log('Raíz por identificador (CAR)');
   const cfgT = (await pedir(U.tcar, '/api/evidencias/p/costa-arauco/config')).json ?? {};
   ver('la raíz es la etiqueta /CAR', cfgT.root === RAIZ_CAR, cfgT.root);
-  ver('la etiqueta se cambia por el id de la carpeta', (cfgT.alias ?? []).some(a => a.desde === RAIZ_CAR && a.hacia === ID_RAIZ_CAR), JSON.stringify(cfgT.alias));
+  ver('el personal interno de CAR también sube por enlace', cfgT.subida === 'enlace', cfgT.subida);
+  ver('el teléfono no recibe el id ni alias: los aplica el servidor', (cfgT.alias ?? []).length === 0, JSON.stringify(cfgT.alias));
   ver('la cola va relativa a la raíz', cfgT.parteQueue === COLA_CAR, cfgT.parteQueue);
   ver('el externo también trabaja bajo /CAR, sin recibir el id', cfg.root === RAIZ_CAR && cfg.parteQueue === COLA_CAR && cfg.alias?.length === 0, JSON.stringify(cfg));
-  const foto1 = encodeURIComponent(`${RAIZ_CAR}/Ruta 160/Fotos/R160-17/E04/x.jpg`);
+  const foto1 = encodeURIComponent(`${RAIZ_CAR}/Nucleo/Fotos/R160/R160-17/E04/x.jpg`);
   ver('gestión CAR abre una foto del panel (el servidor busca dónde está)', pasaAutorizacion((await pedir(U.gcar, `/api/intranet/proyectos/costa-arauco/foto?ruta=${foto1}`)).status));
   ver('el enlace de fotos no sale de la raíz', (await pedir(U.gcar, `/api/intranet/proyectos/costa-arauco/foto?ruta=${encodeURIComponent('/Proyectos/2026-Sala_CostaArauco/x.jpg')}`)).status === 404);
   ver('el externo no abre fotos del panel', (await pedir(U.externo, `/api/intranet/proyectos/costa-arauco/foto?ruta=${foto1}`)).status === 403);
   ver('gestión DPR no abre fotos de CAR', (await pedir(U.gdpr, `/api/intranet/proyectos/costa-arauco/foto?ruta=${foto1}`)).status === 403);
 
   console.log('Enlaces de subida (el servidor revisa cada ruta)');
-  const foto = `${RAIZ_CAR}/CPD y centros de monitoreo/Fotos/_PILOTO_CAPTURA/CPD-CHI/E02/CAR-CPD-CHI-E02-20270112-101500-1.jpg`;
+  const foto = `${FOTOS_CAR}/CPD/CPD-CHI/E02/CAR-CPD-CHI-E02-20270112-101500-1.jpg`;
   ver('foto en su zona, ubicación y etapa válidas', pasaAutorizacion((await subida(U.externo, foto)).status));
-  ver('foto en otra zona', (await subida(U.externo, `${RAIZ_CAR}/Ruta 160/Fotos/_PILOTO_CAPTURA/R160-17/E04/CAR-R160-17-E04-20270112-101500-1.jpg`)).status === 403);
-  ver('ubicación de otra zona dentro de su carpeta', (await subida(U.externo, `${RAIZ_CAR}/CPD y centros de monitoreo/Fotos/_PILOTO_CAPTURA/R160-17/E04/x.jpg`)).status === 403);
-  ver('etapa que no es de la ubicación', (await subida(U.externo, `${RAIZ_CAR}/CPD y centros de monitoreo/Fotos/_PILOTO_CAPTURA/CPD-CHI/E09/x.jpg`)).status === 403);
-  ver('fuera de la carpeta piloto en modo piloto', (await subida(U.externo, `${RAIZ_CAR}/CPD y centros de monitoreo/Fotos/CPD-CHI/E02/x.jpg`)).status === 403);
+  ver('foto en otra zona', (await subida(U.externo, `${FOTOS_CAR}/R160/R160-17/E04/CAR-R160-17-E04-20270112-101500-1.jpg`)).status === 403);
+  ver('ubicación de otra zona dentro de su carpeta', (await subida(U.externo, `${FOTOS_CAR}/CPD/R160-17/E04/x.jpg`)).status === 403);
+  ver('etapa que no es de la ubicación', (await subida(U.externo, `${FOTOS_CAR}/CPD/CPD-CHI/E09/x.jpg`)).status === 403);
+  ver('fuera de la carpeta piloto en modo piloto', (await subida(U.externo, `${RAIZ_CAR}/Nucleo/Fotos/CPD/CPD-CHI/E02/x.jpg`)).status === 403);
+  ver('lo que publica el equipo (Entrada)', (await subida(U.externo, `${RAIZ_CAR}/Entrada/Correspondencia/x.json`)).status === 403);
+  ver('ni el personal interno escribe en Entrada', (await subida(U.tcar, `${RAIZ_CAR}/Entrada/Registro maestro/x.json`)).status === 403);
+  ver('las planillas de Salida no se suben desde el teléfono', (await subida(U.tcar, `${RAIZ_CAR}/Salida/Planillas de terreno/x.jpg`)).status === 403);
+  ver('Operaciones', (await subida(U.tcar, '/Proyectos/2026-CAR_OPERACIONES/x.jpg')).status === 403);
   ver('la Sala', (await subida(U.externo, '/Proyectos/2026-Sala_CostaArauco/12/x.jpg')).status === 403);
-  ver('subir un ejecutable', (await subida(U.externo, `${RAIZ_CAR}/CPD y centros de monitoreo/Fotos/_PILOTO_CAPTURA/CPD-CHI/E02/x.exe`)).status === 403);
-  ver('salir de la carpeta con ..', (await subida(U.externo, `${RAIZ_CAR}/CPD y centros de monitoreo/Fotos/../../x.jpg`)).status === 403);
-  ver('ruta de más de 200 caracteres', (await subida(U.externo, `${RAIZ_CAR}/CPD y centros de monitoreo/Fotos/_PILOTO_CAPTURA/CPD-CHI/E02/${'a'.repeat(150)}.jpg`)).status === 403);
+  ver('subir un ejecutable', (await subida(U.externo, `${FOTOS_CAR}/CPD/CPD-CHI/E02/x.exe`)).status === 403);
+  ver('salir de la carpeta con ..', (await subida(U.externo, `${FOTOS_CAR}/../../x.jpg`)).status === 403);
+  ver('ruta de más de 200 caracteres', (await subida(U.externo, `${FOTOS_CAR}/CPD/CPD-CHI/E02/${'a'.repeat(150)}.jpg`)).status === 403);
   ver('registro en la cola de su zona', pasaAutorizacion((await subida(U.externo, `${COLA_CAR}/_PILOTO/CPD/CPD-CHI_2027-01-12_abc.json`)).status));
   ver('registro en la cola de otra zona', (await subida(U.externo, `${COLA_CAR}/_PILOTO/R160/R160-17_2027-01-12_abc.json`)).status === 403);
-  ver('terreno interno no usa enlaces', (await subida(U.tcar, foto)).status === 403);
+  ver('terreno interno de CAR también envía por enlace', pasaAutorizacion((await subida(U.tcar, foto)).status));
+  ver('terreno interno de CAR envía a cualquier frente', pasaAutorizacion((await subida(U.tcar, `${FOTOS_CAR}/R160/R160-17/E04/x.jpg`)).status));
   ver('terreno DPR no pide enlaces en CAR', (await subida(U.tdpr, foto)).status === 401);
   ver('externo vencido no pide enlaces', (await subida(U.vencido, foto)).status === 401);
 
@@ -211,6 +219,8 @@ async function navegador() {
   const page = await ctx.newPage();
   const errores = [];
   page.on('pageerror', e => errores.push(e.message));
+  const pedidos = [];
+  page.on('request', r => pedidos.push(new URL(r.url()).pathname));
   const abrir = async (email, ruta) => {
     await ctx.clearCookies();
     await ctx.addCookies([{ name: 'visionaria_intranet_session', value: cookie(email), domain: 'localhost', path: '/' }]);
@@ -264,7 +274,7 @@ async function navegador() {
   await guardarTomas('E04-1', PNG);
   const filasCar = await registros('visionaria-evidencias-v1-costa-arauco');
   ver('CAR nombra la foto con su convención', /^CAR-R160-17-E04-\d{8}-\d{6}-1\.jpg$/.test(filasCar[0]?.name ?? ''), JSON.stringify(filasCar));
-  ver('CAR la guarda en <frente>/Fotos/<ubicación>/<etapa>', filasCar[0]?.folder === `${RAIZ_CAR}/Ruta 160/Fotos/_PILOTO_CAPTURA/R160-17/E04`, filasCar[0]?.folder);
+  ver('CAR la guarda en Nucleo/Fotos/<zona>/<ubicación>/<etapa>', filasCar[0]?.folder === `${FOTOS_CAR}/R160/R160-17/E04`, filasCar[0]?.folder);
 
   await abrir(U.tdpr, '/api/evidencias/app');
   await page.click('.mode-switch label:has(input[value="protocol"])');
@@ -279,8 +289,6 @@ async function navegador() {
   ver('DPR sigue guardando en <comuna>/Fotos', filasDpr[0]?.folder === '/Proyectos/2026-DPR-ANF_OPERACIONES/Antofagasta/Fotos/_PILOTO_CAPTURA', filasDpr[0]?.folder);
   ver('los registros de un proyecto no aparecen en el otro', filasDpr.length === 1 && filasCar.length === 1);
 
-  const pedidos = [];
-  page.on('request', r => pedidos.push(new URL(r.url()).pathname));
   await abrir(U.externo, '/api/evidencias/p/costa-arauco/app');
   ver('el externo solo ve su frente', JSON.stringify((await leer()).zonas) === '["CPD"]');
   await page.selectOption('#point', 'CPD-CHI');
@@ -288,7 +296,8 @@ async function navegador() {
   await page.selectOption('#executor', 'Dictek');
   await guardarTomas('E02-1', PNG);
   ver('el externo envía pidiendo un enlace por archivo', pedidos.includes('/api/evidencias/p/costa-arauco/subida'), pedidos.filter(p => p.includes('/api/')).join(' '));
-  ver('el externo nunca pide el token de Dropbox', !pedidos.some(p => p.endsWith('/dropbox-token')));
+  ver('ningún teléfono de CAR pide el token de Dropbox', !pedidos.includes('/api/evidencias/p/costa-arauco/dropbox-token'));
+  ver('el personal interno de CAR también envió por enlace', pedidos.filter(p => p === '/api/evidencias/p/costa-arauco/subida').length >= 2);
 
   await page.waitForTimeout(1000);
   await ctx.setOffline(true);
@@ -307,7 +316,7 @@ async function sinId() {
   console.log('CAR sin el id de su raíz');
   const c = (await pedir(U.tcar, '/api/evidencias/p/costa-arauco/config')).json ?? {};
   ver('sin raíz ni cola: la app no envía', c.root === null && c.parteQueue === null, JSON.stringify(c));
-  const foto = `${RAIZ_CAR}/CPD y centros de monitoreo/Fotos/_PILOTO_CAPTURA/CPD-CHI/E02/x.jpg`;
+  const foto = `${FOTOS_CAR}/CPD/CPD-CHI/E02/x.jpg`;
   ver('y no hay enlaces de subida', (await subida(U.externo, foto)).status === 403);
   ver('DPR sigue igual', (await pedir(U.tdpr, '/api/evidencias/config')).json?.root === env.EVIDENCIAS_DROPBOX_ROOT);
 }
