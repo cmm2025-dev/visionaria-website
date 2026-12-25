@@ -166,7 +166,31 @@ Registro único, numerado y de solo agregar de las comunicaciones formales y de 
 - `libro.direccion` y `libro.administrador`: quiénes pueden registrar la aprobación de la Dirección y la firma del
   Administrador de Contrato.
 - `destinatarios.plazos`: quiénes reciben las alertas internas de plazo (solo roles de gestión y personas, regla 12).
-- `feriados`: fechas «AAAA-MM-DD», hasta que se lean del registro maestro.
+- `feriados`: fechas «AAAA-MM-DD», solo mientras no haya un extracto del registro maestro leído (los del extracto
+  mandan; si la tabla cambia, los plazos abiertos se recalculan con un evento «plazo», sin tocar el folio).
+- `asunto`: la codificación del asunto (CAR-01-ES-003 §3.5): referencia del contrato por fecha (`GGCA-037/26` hasta el
+  27-12-2026, `SCCA 04-DS150` desde la firma), catálogo de temas, expresión regular y prefijos de respuesta. El asunto
+  queda `[CONTRATO][Costa Arauco][TIPO][Tema] Descripción · Folio`; un tema fuera del catálogo va como «Otro» y queda
+  para revisión. Sin este bloque (DPR), el asunto sigue la DIR-P07 como siempre.
+- `libro.correspondencia`: la carpeta donde el Administrador deja la copia de cada correo formal (`.eml` o `.msg`
+  completos), los dominios propios y los de COAR y la Inspección Fiscal (`dominios_cl`). Ver abajo.
+
+### Correspondencia
+
+En cada pasada del libro, el servicio lee `Entrada/Correspondencia/` (con sus subcarpetas, sin «Reemplazadas») sin mover
+ni modificar nada y registra cada correo nuevo, reconocido por su huella: la misma copia con otro nombre no se registra
+dos veces.
+
+- Sentido y tipo por las direcciones: propio → COAR o Inspección Fiscal es saliente `CL`; de ellos, entrante `CL`; con
+  terceros, `EXT`; solo entre direcciones propias, `INT`.
+- Una carta de COAR entra con su número como folio (`COAR-GGCA-072/26`, del asunto o del nombre del PDF adjunto). Si ya
+  existe, se le agregan los documentos.
+- Una saliente cuyo folio va en el asunto pasa a «Enviada» si ya tenía la firma del Administrador; una saliente sin
+  folio entra como folio nuevo, ya «Enviada».
+- Fecha de efecto (cl. 36.1): la constancia de envío del correo, en el detalle del folio.
+- Se guardan el asunto, las direcciones, las fechas y las huellas del correo y de sus adjuntos (sin las imágenes de la
+  firma). El cuerpo no se guarda.
+- Un correo que no se puede leer queda anotado y se avisa una vez a `fallas`.
 
 Las filas del libro no se pueden modificar ni borrar: lo impide la base. Una corrección es un folio nuevo que cita al
 anterior. Cada folio y cada evento llevan la hora del servidor y una huella SHA-256 encadenada:

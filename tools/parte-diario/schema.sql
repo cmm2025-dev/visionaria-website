@@ -244,6 +244,18 @@ CREATE TABLE IF NOT EXISTS com_alertas (
   resultado       text,
   PRIMARY KEY (folio, alerta, limite)
 );
+-- Correspondencia (E2.3): cada archivo de Entrada/Correspondencia visto, por su huella de Dropbox, y lo que se hizo con él.
+CREATE TABLE IF NOT EXISTS com_correspondencia (
+  content_hash    text PRIMARY KEY,            -- la de Dropbox: un archivo ya visto no se vuelve a descargar
+  sha256          text,                        -- la del correo completo (sin valor si no se pudo leer)
+  nombre          text NOT NULL,
+  ruta            text,                        -- bajo la raíz del proyecto (por id), nunca con el nombre de la carpeta
+  dropbox_id      text,
+  folio           text REFERENCES comunicaciones (folio),
+  resultado       text NOT NULL,               -- registrado / agregado / enviada / repetido / error: …
+  registrado_en   timestamptz NOT NULL DEFAULT clock_timestamp()
+);
+CREATE INDEX IF NOT EXISTS com_correspondencia_sha ON com_correspondencia (sha256);
 CREATE OR REPLACE FUNCTION com_solo_agregar() RETURNS trigger LANGUAGE plpgsql AS $$
 BEGIN
   RAISE EXCEPTION 'El libro de comunicaciones es de solo agregar: % en % no está permitido.', TG_OP, TG_TABLE_NAME;
@@ -254,6 +266,10 @@ DROP TRIGGER IF EXISTS com_eventos_solo_agregar ON com_eventos;
 CREATE TRIGGER com_eventos_solo_agregar BEFORE UPDATE OR DELETE ON com_eventos FOR EACH ROW EXECUTE FUNCTION com_solo_agregar();
 DROP TRIGGER IF EXISTS com_documentos_solo_agregar ON com_documentos;
 CREATE TRIGGER com_documentos_solo_agregar BEFORE UPDATE OR DELETE ON com_documentos FOR EACH ROW EXECUTE FUNCTION com_solo_agregar();
+DROP TRIGGER IF EXISTS com_correspondencia_solo_agregar ON com_correspondencia;
+CREATE TRIGGER com_correspondencia_solo_agregar BEFORE UPDATE OR DELETE ON com_correspondencia FOR EACH ROW EXECUTE FUNCTION com_solo_agregar();
+DROP TRIGGER IF EXISTS com_correspondencia_sin_truncar ON com_correspondencia;
+CREATE TRIGGER com_correspondencia_sin_truncar BEFORE TRUNCATE ON com_correspondencia FOR EACH STATEMENT EXECUTE FUNCTION com_solo_agregar();
 DROP TRIGGER IF EXISTS comunicaciones_sin_truncar ON comunicaciones;
 CREATE TRIGGER comunicaciones_sin_truncar BEFORE TRUNCATE ON comunicaciones FOR EACH STATEMENT EXECUTE FUNCTION com_solo_agregar();
 DROP TRIGGER IF EXISTS com_eventos_sin_truncar ON com_eventos;

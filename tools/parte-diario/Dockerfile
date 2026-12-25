@@ -1,9 +1,10 @@
 FROM debian:bookworm-slim
 
-# LibreOffice sin ventanas con su enlace Python (python3-uno), el cliente de PostgreSQL para los respaldos
-# y psycopg. Todo desde los paquetes de Debian para que la imagen sea reproducible.
+# LibreOffice sin ventanas con su enlace Python (python3-uno), el cliente de PostgreSQL para los respaldos,
+# psycopg y olefile (lee los .msg de Outlook de la correspondencia). Todo desde los paquetes de Debian para que la
+# imagen sea reproducible.
 RUN apt-get update && DEBIAN_FRONTEND=noninteractive apt-get install -y --no-install-recommends \
-      libreoffice-calc python3-uno python3-psycopg postgresql-client-15 fonts-dejavu-core ca-certificates \
+      libreoffice-calc python3-uno python3-psycopg python3-olefile postgresql-client-15 fonts-dejavu-core ca-certificates \
     && rm -rf /var/lib/apt/lists/*
 
 ENV LANG=C.UTF-8 PYTHONUNBUFFERED=1 PARTE_SOFFICE=/usr/bin/soffice

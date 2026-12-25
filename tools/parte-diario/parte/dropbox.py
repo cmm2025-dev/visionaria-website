@@ -207,8 +207,8 @@ class Dropbox:
             return json.loads(cuerpo)
         return self._con_reintento(ir)
 
-    def listar(self, carpeta):
-        r = self.rpc('files/list_folder', {'path': carpeta, 'recursive': False})
+    def listar(self, carpeta, recursivo=False):
+        r = self.rpc('files/list_folder', {'path': carpeta, 'recursive': bool(recursivo)})
         entradas = r['entries']
         while r.get('has_more'):
             r = self.rpc('files/list_folder/continue', {'cursor': r['cursor']})
