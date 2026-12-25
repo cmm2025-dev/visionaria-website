@@ -1,0 +1,17 @@
+{
+  "R160": {
+    "prefijo": "R16",
+    "planilla": null,
+    "colas": ["/CAR/_Colas/Parte diario/_PILOTO/R160"]
+  },
+  "LPR": {
+    "prefijo": "LPR",
+    "planilla": null,
+    "colas": ["/CAR/_Colas/Parte diario/_PILOTO/LPR"]
+  },
+  "CPD": {
+    "prefijo": "CPD",
+    "planilla": null,
+    "colas": ["/CAR/_Colas/Parte diario/_PILOTO/CPD"]
+  }
+}

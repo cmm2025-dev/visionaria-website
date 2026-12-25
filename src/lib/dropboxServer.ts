@@ -23,17 +23,51 @@ function env(project: Project, key: keyof Omit<NonNullable<Project['evidencias']
  * Dropbox needs no change to the other variables (the root, the queues) and pending records still land.
  */
 export function evidenciasAlias(project: Project): { desde: string; hacia: string }[] {
-  return (env(project, 'alias') ?? '')
+  const alias = (env(project, 'alias') ?? '')
     .split(';')
     .map(par => {
       const [desde, hacia] = par.split('=').map(x => x?.trim() ?? '');
       return { desde: desde.replace(/\/+$/, ''), hacia };
     })
     .filter(a => a.desde.startsWith('/') && a.hacia.startsWith('id:') && !a.desde.includes('..'));
+  // A root by id: its label stands for the folder's id in every path (see EvidenciasConfig.env.raizId).
+  const id = idRaiz(project);
+  if (id && project.evidencias) alias.push({ desde: project.evidencias.raizPorDefecto.replace(/\/+$/, ''), hacia: id });
+  return alias;
 }
 
-export function evidenciasRoot(project: Project): string {
-  return env(project, 'raiz') ?? project.evidencias?.raizPorDefecto ?? '/';
+/** The root's fixed Dropbox id, for a project whose root goes by id; null when unset or malformed. */
+function idRaiz(project: Project): string | null {
+  const name = project.evidencias?.env.raizId;
+  const v = name ? process.env[name]?.trim() : undefined;
+  return v && /^id:[A-Za-z0-9_-]{8,}$/.test(v) ? v : null;
+}
+
+/** Whether a path is in a folder the project never touches (for Costa Arauco, the Sala). Case-insensitive, as Dropbox. */
+export function rutaProhibida(project: Project, ruta: string): boolean {
+  const r = ruta.toLowerCase().replace(/\/+$/, '');
+  return (project.evidencias?.rutasProhibidas ?? []).some(p => {
+    const prohibida = p.toLowerCase().replace(/\/+$/, '');
+    return r === prohibida || r.startsWith(`${prohibida}/`);
+  });
+}
+
+/**
+ * The project's Dropbox root, or null when nothing should be sent: a root by id that is not configured (sending to the
+ * bare label would create a stray folder), or a root in a forbidden folder.
+ */
+export function evidenciasRoot(project: Project): string | null {
+  if (project.evidencias?.env.raizId) {
+    if (idRaiz(project)) return project.evidencias.raizPorDefecto.replace(/\/+$/, '');
+    console.error(`${project.slug}: falta ${project.evidencias.env.raizId} (el id de la carpeta raíz en Dropbox); la app no enviará nada.`);
+    return null;
+  }
+  const raiz = env(project, 'raiz') ?? project.evidencias?.raizPorDefecto ?? '/';
+  if (rutaProhibida(project, raiz)) {
+    console.error(`${project.slug}: la raíz de Dropbox está en una carpeta prohibida; la app no enviará nada.`);
+    return null;
+  }
+  return raiz;
 }
 
 export function evidenciasPilotMode(project: Project): boolean {
@@ -41,9 +75,14 @@ export function evidenciasPilotMode(project: Project): boolean {
   return v === undefined ? true : v === '1' || v.toLowerCase() === 'true';
 }
 
-function carpeta(v: string | undefined): string | null {
-  const limpio = v?.trim().replace(/\/+$/, '');
-  return limpio && limpio.startsWith('/') && !limpio.includes('..') ? limpio : null;
+/** A folder from the configuration: absolute («/…»), or relative to the project's root (so it follows a root by id). */
+function carpeta(project: Project, v: string | undefined): string | null {
+  let limpio = v?.trim().replace(/\/+$/, '');
+  if (limpio && !limpio.startsWith('/')) {
+    const raiz = evidenciasRoot(project);
+    limpio = raiz ? `${raiz}/${limpio.replace(/^\.\//, '')}` : undefined;
+  }
+  return limpio && limpio.startsWith('/') && !limpio.includes('..') && !rutaProhibida(project, limpio) ? limpio : null;
 }
 
 /**
@@ -51,7 +90,7 @@ function carpeta(v: string | undefined): string | null {
  * which runs on the office PC. Unset means the app does not queue anything.
  */
 export function evidenciasParteQueue(project: Project): string | null {
-  return carpeta(env(project, 'colaParte'));
+  return carpeta(project, env(project, 'colaParte'));
 }
 
 /**
@@ -59,7 +98,7 @@ export function evidenciasParteQueue(project: Project): string | null {
  * form's sheet. Unset means the app saves surveys on the device but does not send them.
  */
 export function evidenciasLevantamientoQueue(project: Project): string | null {
-  return carpeta(env(project, 'colaLevantamiento'));
+  return carpeta(project, env(project, 'colaLevantamiento'));
 }
 
 interface Credenciales { appKey: string; appSecret: string; refreshToken: string }
@@ -118,4 +157,101 @@ export async function mintDropboxToken(project: Project): Promise<{ token: strin
   const { token, expiresAt } = await freshAccessToken(credenciales);
   const pathRoot = await pathRootFor(credenciales.appKey, token);
   return { token, expiresAt, pathRoot };
+}
+
+export class DropboxServerError extends Error {
+  constructor(message: string, readonly status: number, readonly summary: string) { super(message); }
+}
+
+/** A path with the project's folder aliases applied, as the app does on the phone. */
+function conAlias(project: Project, ruta: string): string {
+  const b = ruta.toLowerCase();
+  for (const a of evidenciasAlias(project).sort((x, y) => y.desde.length - x.desde.length)) {
+    const desde = a.desde.toLowerCase();
+    if (b === desde) return a.hacia;
+    if (b.startsWith(`${desde}/`)) return a.hacia + ruta.slice(a.desde.length);
+  }
+  return ruta;
+}
+
+/** A Dropbox API call made by the server itself (never by a phone), in the project's team space. */
+async function dropboxApi<T>(project: Project, route: string, body: unknown): Promise<T> {
+  const credenciales = requireDropboxEnv(project);
+  const { token } = await freshAccessToken(credenciales);
+  const root = await pathRootFor(credenciales.appKey, token);
+  const headers: Record<string, string> = { Authorization: `Bearer ${token}`, 'Content-Type': 'application/json' };
+  if (root) headers['Dropbox-API-Path-Root'] = JSON.stringify({ '.tag': 'root', root });
+  const res = await fetch(`https://api.dropboxapi.com/2/${route}`, { method: 'POST', headers, body: JSON.stringify(body) });
+  const text = await res.text();
+  let data: Record<string, unknown> = {};
+  try { data = JSON.parse(text); } catch { /* Dropbox sends some errors as plain text */ }
+  if (!res.ok) throw new DropboxServerError(`Dropbox respondió ${res.status}`, res.status, String(data.error_summary ?? text.slice(0, 200)));
+  return data as T;
+}
+
+export type EstadoSubida =
+  | { estado: 'ya'; id: string; path_display: string }
+  | { estado: 'conflicto' }
+  | { estado: 'enlace'; url: string };
+
+/**
+ * One file an external account may upload, at an exact path the caller already checked: «ya» when the file is there
+ * with the same content (an earlier attempt landed), «conflicto» when another file has that name, otherwise a Dropbox
+ * link valid for that one path and one hour. The phone never gets a token.
+ */
+export async function prepararSubida(project: Project, ruta: string, hash: string): Promise<EstadoSubida> {
+  if (rutaProhibida(project, ruta)) throw new Error('Ruta prohibida.');
+  const path = conAlias(project, ruta);
+  try {
+    const m = await dropboxApi<{ '.tag': string; id: string; path_display: string; content_hash?: string }>(project, 'files/get_metadata', { path });
+    if (m['.tag'] !== 'file') return { estado: 'conflicto' };
+    return m.content_hash === hash ? { estado: 'ya', id: m.id, path_display: m.path_display } : { estado: 'conflicto' };
+  } catch (error) {
+    if (!(error instanceof DropboxServerError && error.status === 409 && error.summary.includes('not_found'))) throw error;
+  }
+  const { link } = await dropboxApi<{ link: string }>(project, 'files/get_temporary_upload_link', {
+    commit_info: { path, mode: 'add', autorename: false, mute: false, strict_conflict: true },
+    duration: 3600,
+  });
+  return { estado: 'enlace', url: link };
+}
+
+/**
+ * Where a file is now, as Dropbox names it today, from the path the project stored (with its root by id). Links are
+ * built from this at the moment they are opened, so moving or renaming the folder never breaks them.
+ */
+export async function rutaActual(project: Project, ruta: string): Promise<string | null> {
+  if (rutaProhibida(project, ruta)) return null;
+  try {
+    const m = await dropboxApi<{ path_display: string }>(project, 'files/get_metadata', { path: conAlias(project, ruta) });
+    return m.path_display;
+  } catch (error) {
+    if (error instanceof DropboxServerError && error.status === 409) return null;
+    throw error;
+  }
+}
+
+// Per process: whether a root by id really is outside the forbidden folders (an id can point anywhere).
+const raicesRevisadas = new Map<string, { segura: boolean; hasta: number }>();
+
+/**
+ * For a root by id, checks once in a while where that id really is and refuses it inside a forbidden folder (the Sala).
+ * When Dropbox cannot be asked (no credentials, an outage) it does not block: the names are checked again on every
+ * upload link, and the office service refuses forbidden paths on its own.
+ */
+export async function raizSegura(project: Project): Promise<boolean> {
+  const id = idRaiz(project);
+  if (!id) return true;
+  const previa = raicesRevisadas.get(id);
+  if (previa && previa.hasta > Date.now()) return previa.segura;
+  let segura = true;
+  try {
+    const m = await dropboxApi<{ path_display: string }>(project, 'files/get_metadata', { path: id });
+    segura = !rutaProhibida(project, m.path_display);
+    if (!segura) console.error(`${project.slug}: el id de la raíz apunta a una carpeta prohibida (${m.path_display}); la app no enviará nada.`);
+  } catch {
+    return true;
+  }
+  raicesRevisadas.set(id, { segura, hasta: Date.now() + 10 * 60_000 });
+  return segura;
 }

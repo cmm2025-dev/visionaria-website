@@ -2,6 +2,7 @@ import { randomUUID } from 'crypto';
 import { NextRequest, NextResponse } from 'next/server';
 import { decodeIntranetSession, isIntranetAdmin, isStaffEmail, INTRANET_SESSION_COOKIE } from '@/lib/session';
 import { getIntranetLinks, saveIntranetLinks, type IntranetLink } from '@/lib/intranetContent';
+import { esCuentaExterna } from '@/lib/evidenciasAuth';
 
 export const runtime = 'nodejs';
 
@@ -14,7 +15,8 @@ export async function GET(req: NextRequest) {
   const session = requireSession(req);
   if (!session) return NextResponse.json({ error: 'unauthenticated' }, { status: 401 });
   // Staff content: an outside person (external contractor) with a project account never reads it.
-  if (!isStaffEmail(session.email)) return NextResponse.json({ links: [] });
+  // An account a registry lists as external never reads it either, even with a company email.
+  if (!isStaffEmail(session.email) || (await esCuentaExterna(session.email))) return NextResponse.json({ links: [] });
   const links = await getIntranetLinks();
   return NextResponse.json({ links });
 }

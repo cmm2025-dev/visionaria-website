@@ -3,12 +3,31 @@
 Alias de carpetas (PARTE_DROPBOX_ALIAS): «/Proyectos/2026-DPR-ANF_OPERACIONES=id:Wx3r…», varios separados por «;».
 Toda ruta que empiece con la de la izquierda se envía a Dropbox relativa al identificador fijo de esa carpeta, que no
 cambia si se renombra o se mueve. Así las rutas configuradas (comunas.json, .env, proyecto.json) siguen sirviendo
-después de renombrar la carpeta, sin tocarlas."""
+después de renombrar la carpeta, sin tocarlas.
+
+Rutas prohibidas (PARTE_RUTAS_PROHIBIDAS): carpetas que el servicio nunca lee ni escribe, varias separadas por «;». En
+Costa Arauco, la Sala (/Proyectos/2026-Sala_CostaArauco). Cualquier operación sobre ellas falla antes de llegar a
+Dropbox, aunque una ruta de la configuración apunte ahí por error."""
 import json
 import os
 import urllib.error
 import urllib.parse
 import urllib.request
+
+
+class RutaProhibida(RuntimeError):
+    pass
+
+
+def prohibidas_desde(texto):
+    return [r.strip().rstrip('/').lower() for r in texto.split(';') if r.strip().startswith('/')]
+
+
+def es_prohibida(ruta, prohibidas):
+    if not isinstance(ruta, str):
+        return False
+    bajo = ruta.rstrip('/').lower()
+    return any(bajo == p or bajo.startswith(p + '/') for p in prohibidas)
 
 
 class DropboxError(Exception):
@@ -54,6 +73,30 @@ class Dropbox:
         self.token = None
         self.raiz = None
         self.alias = alias_desde(os.environ.get('PARTE_DROPBOX_ALIAS', ''))
+        self.prohibidas = prohibidas_desde(os.environ.get('PARTE_RUTAS_PROHIBIDAS', ''))
+        self._alias_revisados = not (self.alias and self.prohibidas)
+
+    def _revisar_alias(self):
+        """Un alias apunta a un identificador, que puede estar en cualquier parte: antes de la primera operación se
+        revisa dónde está cada uno de verdad, y si cae en una carpeta prohibida no se hace nada."""
+        if self._alias_revisados:
+            return
+        self._alias_revisados = True
+        for prefijo, ident in self.alias:
+            try:
+                real = self.rpc('files/get_metadata', {'path': ident}).get('path_display', '')
+            except Exception:
+                self._alias_revisados = False
+                raise
+            if es_prohibida(real, self.prohibidas):
+                self._alias_revisados = False
+                raise RutaProhibida('El alias %s apunta a una carpeta prohibida: %s' % (prefijo, real))
+
+    def vigilar(self, *rutas):
+        self._revisar_alias()
+        for ruta in rutas:
+            if es_prohibida(ruta, self.prohibidas):
+                raise RutaProhibida('Ruta prohibida (PARTE_RUTAS_PROHIBIDAS): %s' % ruta)
 
     def _pedir(self, url, datos, cabeceras):
         req = urllib.request.Request(url, data=datos, headers=cabeceras, method='POST')
@@ -94,6 +137,8 @@ class Dropbox:
         return resolver(ruta, self.alias)
 
     def rpc(self, ruta, cuerpo):
+        self.vigilar(*(cuerpo.get(k) for k in ('path', 'from_path', 'to_path')),
+                     (cuerpo.get('commit_info') or {}).get('path') if isinstance(cuerpo.get('commit_info'), dict) else None)
         cuerpo = {k: self.resolver(v) if k in ('path', 'from_path', 'to_path') else v for k, v in cuerpo.items()}
         if isinstance(cuerpo.get('commit_info'), dict):
             cuerpo['commit_info'] = {**cuerpo['commit_info'], 'path': self.resolver(cuerpo['commit_info'].get('path'))}
@@ -107,6 +152,8 @@ class Dropbox:
         return self.rpc('files/get_metadata', {'path': ruta})
 
     def descargar(self, ruta):
+        self.vigilar(ruta)
+
         def ir():
             datos, cab = self._pedir('https://content.dropboxapi.com/2/files/download', b'',
                                      self._cabeceras({'Dropbox-API-Arg': json.dumps({'path': self.resolver(ruta)}),
@@ -117,6 +164,7 @@ class Dropbox:
 
     def subir(self, ruta, datos, modo='add', sobrescribir=False):
         """modo: 'add' (falla si existe), 'overwrite', o {'.tag':'update','update':rev} (falla si cambió)."""
+        self.vigilar(ruta)
         arg = {'path': self.resolver(ruta), 'mode': modo, 'autorename': False, 'mute': True, 'strict_conflict': not sobrescribir}
 
         def ir():

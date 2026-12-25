@@ -5,6 +5,7 @@ import { decodeIntranetSession, INTRANET_SESSION_COOKIE } from '@/lib/session';
 import { getProject, hasProjectRole, PROYECTO_EVIDENCIAS_LEGADO, type Project } from '@/lib/projects';
 import { getPanelSnapshot } from '@/lib/panelStore';
 import { listarLatidos } from '@/lib/latidos';
+import { esCuentaExterna } from '@/lib/evidenciasAuth';
 
 export const runtime = 'nodejs';
 
@@ -26,7 +27,10 @@ export async function GET(req: NextRequest) {
   if (!session) return NextResponse.json({ error: 'unauthenticated' }, { status: 401 });
   const project = getProject(req.nextUrl.searchParams.get('p') ?? PROYECTO_EVIDENCIAS_LEGADO);
   if (!project?.panel) return NextResponse.json({ error: 'not_found' }, { status: 404 });
-  if (!hasProjectRole(session.email, project.slug, 'gestion')) return NextResponse.json({ error: 'forbidden' }, { status: 403 });
+  // Management only; an external account never, even if it is in a staff list by mistake.
+  if (!hasProjectRole(session.email, project.slug, 'gestion') || (await esCuentaExterna(session.email))) {
+    return NextResponse.json({ error: 'forbidden' }, { status: 403 });
+  }
   try {
     // The phones' heartbeats are a side list: if they cannot be read the panel still shows the office summary.
     const [snapshot, telefonos] = await Promise.all([getPanelSnapshot(project), listarLatidos(project).catch(() => [])]);

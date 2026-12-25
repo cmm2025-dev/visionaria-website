@@ -311,9 +311,11 @@ credenciales.
 
 ## 7. Brechas conocidas
 
-- **Subida de externos**: el código dice que un externo de «Calidad de fibra» sube por «enlaces de un solo uso que
-  emite el servidor», pero esa ruta no existe todavía. Hoy `api/evidencias/dropbox-token` solo responde a terreno y
-  gestión, así que un externo puede llenar fichas en el teléfono pero no enviarlas.
+- **Subida de externos**: resuelta para el rol `terreno_externo` (Costa Arauco): el servidor revisa cada ruta y entrega
+  un enlace de Dropbox para un solo archivo (`/api/evidencias/p/<slug>/subida`). Los externos de «Calidad de fibra» de
+  DPR todavía no envían: si hace falta, se les aplica el mismo mecanismo.
+- **Pruebas de aislamiento**: `node tools/pruebas-aislamiento/probar.mjs`, después de `npm run build`, antes de cada
+  publicación.
 - **Usuario invitado de solo lectura**: se planteó y quedó en pausa. Se haría negando el token de Dropbox en el
   servidor y desactivando las acciones en la app.
 - **Forma de publicar**: los últimos cambios llegaron a `main` por pull request (#38 a #40). Conviene fijar un solo

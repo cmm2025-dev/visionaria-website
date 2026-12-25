@@ -1,4 +1,4 @@
-import {PROYECTO,nombreLocal,rutaApi,rutaArchivo,ACTIVITIES,EXECUTORS,PROTOCOL,chileDate,baseName,filename,extensionFor,folderFor,validateCapture,csv,makeZip,randomId} from './core.mjs';
+import {PROYECTO,nombreLocal,rutaApi,rutaArchivo,baseNombreEtapa,carpetaEtapa,etapasDe,LARGO_MAXIMO_RUTA,ACTIVITIES,EXECUTORS,PROTOCOL,chileDate,baseName,filename,extensionFor,folderFor,validateCapture,csv,makeZip,randomId} from './core.mjs';
 import {getAll,putMany,removeMany,database} from './storage.mjs';
 import * as dropbox from './dropbox-client.mjs';
 import {gpsLabel,processImage,withExif,requestFix as sharedRequestFix,datosOriginales} from './media.mjs';
@@ -16,7 +16,13 @@ let mode='activity',protoDraft={},protoSlot=null,protoURLs=[];
 const slotTitle=s=>s.group===s.label?s.label:`${s.group} · ${s.label}`;
 // A Novedad can go to the parte diario without a photo; stages always need one.
 const sinFotoPermitido=()=>mode==='activity'&&!!config.parteQueue&&ACTIVITIES.find(a=>a.label===$('activity').value)?.type==='Novedad';
-const protoSlots=()=>PROTOCOL.filter(s=>!s.antenna||$('proto-antenna').checked);
+// Capture by stages (Costa Arauco): no «Novedad», no mode switch; the stage of the chosen location brings its own
+// guided shots. Without it, DPR's installation protocol.
+const E=PROYECTO.capturaPorEtapas;
+const ubicacionActual=()=>points.find(p=>p.code===$('point').value&&p.commune===$('commune').value);
+function etapaActual(){return E?etapasDe(ubicacionActual()).find(e=>e.label===$('activity').value)??null:null;}
+const protoSlots=()=>{if(!E)return PROTOCOL.filter(s=>!s.antenna||$('proto-antenna').checked);const e=etapaActual();
+  return e?e.tomas.filter(t=>t.tipo!=='documento').map(t=>({code:`${e.codigo}-${t.codigo}`,group:t.label,label:t.label,stage:'esta toma',etapa:e.codigo})):[];};
 const protoTotal=()=>protoSlots().reduce((n,s)=>n+(protoDraft[s.code]?.length||0),0);
 function validateProtocol(m){
   const point=points.find(p=>p.code===m.point&&p.commune===m.commune);
@@ -26,20 +32,27 @@ function validateProtocol(m){
   if(!m.author)throw new Error('No se pudo identificar al técnico. Vuelve a iniciar sesión en la Intranet.');
   const act=ACTIVITIES.find(a=>a.label===m.activity);
   if(act?.type!=='Etapa')throw new Error('Selecciona la etapa a la que corresponde el protocolo.');
+  if(E&&!etapasDe(point).some(e=>e.label===act.label))throw new Error('Esa etapa no corresponde a este tipo de ubicación.');
   if(!EXECUTORS.includes(m.executor))throw new Error('Indica quién ejecutó la etapa.');
+  if(/^Otro \(con nombre\)/.test(m.executor)&&!m.note)throw new Error('Escribe en la observación quién ejecutó.');
   return act;
 }
 function renderProtocol(){
   protoURLs.forEach(URL.revokeObjectURL);protoURLs=[];
   const slots=protoSlots();
   $('proto-slots').innerHTML=slots.map(s=>{const items=protoDraft[s.code]||[];return `<div class="proto-slot${items.length?' done':''}"><div class="proto-head"><div><strong>${esc(s.code)} · ${esc(slotTitle(s))}${items.length?` · ${items.length} foto${items.length===1?'':'s'}`:''}</strong><span class="field-hint">Fotografiar ${esc(s.stage)}</span></div><div class="proto-actions"><button type="button" class="btn btn-camera" data-proto-camera="${esc(s.code)}"><svg><use href="#i-camera"/></svg>Cámara</button><button type="button" class="btn btn-secondary" data-proto-gallery="${esc(s.code)}"><svg><use href="#i-plus"/></svg>Galería</button></div></div>${items.length?`<div class="proto-thumbs">${items.map((item,i)=>{const url=URL.createObjectURL(item.blob);protoURLs.push(url);return `<div class="photo-tile"><img src="${url}" alt="${esc(s.code)} foto ${i+1}"><button type="button" class="remove-photo" data-proto-remove="${esc(s.code)}|${i}" aria-label="Quitar fotografía">×</button></div>`}).join('')}</div>`:''}</div>`}).join('');
+  const docs=E?(etapaActual()?.tomas??[]).filter(t=>t.tipo==='documento'):[];
+  if(E&&!etapaActual())$('proto-slots').innerHTML='<p class="field-hint">Elige la ubicación y la etapa para ver sus tomas guiadas.</p>';
+  else if(E){if(docs.length)$('proto-slots').insertAdjacentHTML('beforeend',`<p class="field-hint">Se entregan aparte (no se fotografían aquí): ${docs.map(d=>esc(d.label)).join(' · ')}.</p>`);
+    // Contract rule (cl. 25.2): avoid the faces of road users; anything that gets buried is photographed before covering it.
+    $('proto-slots').insertAdjacentHTML('beforeend','<p class="field-hint">Evita los rostros de usuarios de la vía. Lo que queda enterrado se fotografía antes de taparlo.</p>');}
   $('proto-count').textContent=`${slots.filter(s=>protoDraft[s.code]?.length).length}/${slots.length} tomas`;
   renderDraft();
 }
 function setMode(next){
   mode=next;
   document.querySelectorAll('.mode-switch label').forEach(l=>l.classList.toggle('active',l.querySelector('input').value===mode));
-  $('antenna-field').hidden=mode!=='protocol';
+  $('antenna-field').hidden=mode!=='protocol'||!!E;
   $('photos-card').hidden=mode==='protocol';$('protocol-card').hidden=mode!=='protocol';
   formError('');renderContext();renderProtocol();
 }
@@ -56,11 +69,12 @@ async function saveProtocol(){
   const slots=protoSlots().filter(s=>protoDraft[s.code]?.length);
   if(!slots.length)throw new Error('Toma al menos una fotografía del protocolo.');
   // The parte diario row expects a photo named after the stage; a quality-named shot alone does not count.
-  if(slots.every(s=>s.quality))throw new Error('Agrega al menos una toma además del gabinete: esa es la foto de la etapa en el parte diario.');
-  const batch=randomId(),folder=currentFolder();
+  if(!E&&slots.every(s=>s.quality))throw new Error('Agrega al menos una toma además del gabinete: esa es la foto de la etapa en el parte diario.');
+  const batch=randomId(),folder=E?carpetaEtapa(config.root,m.commune,m.point,etapaActual().codigo,config.pilot):currentFolder();
   busy=true;lockComposer(true);renderDraft();
   const prepared=[];for(const slot of slots)for(const file of protoDraft[slot.code])prepared.push({slot,file:await finalizePhoto(file,m,`${slot.code} ${slotTitle(slot)}`)});
-  const rows=await locks('visionaria-save',async()=>{const existing=await getAll(),rows=[];for(const {slot,file} of prepared){const base=baseName(m.point,m.date,slot.quality??`${act.slug}_${slot.slug}`),index=nextIndex(base,folder,[...existing,...rows]);rows.push({id:randomId(),batch,...m,activity:`Protocolo ${slot.code} ${slotTitle(slot)}`,type:'Protocolo',slot:slot.code,hecho:act.label,parte:config.parteQueue?'pending':null,pilot:config.pilot,folder,base,index,name:filename(base,index,file.extension),extension:file.extension,blob:file.blob,registeredAt:file.registeredAt,gps:file.gps??null,gpsSource:file.gpsSource??'',tomadaEn:file.tomadaEn??null,diferida:!!file.diferida,savedAt:new Date().toISOString(),status:'pending',error:'',contentHash:crypto.subtle?await dropbox.contentHash(file.blob):''});}await putMany(rows);return rows;});
+  const rows=await locks('visionaria-save',async()=>{const existing=await getAll(),rows=[];for(const {slot,file} of prepared){const base=E?baseNombreEtapa(m.point,slot.etapa,file.tomadaEn??horaLocal(file.registeredAt)):baseName(m.point,m.date,slot.quality??`${act.slug}_${slot.slug}`),index=nextIndex(base,folder,[...existing,...rows]);
+    if(E&&`${folder}/${filename(base,index,file.extension)}`.length>LARGO_MAXIMO_RUTA)throw new Error('La ruta de la foto supera los 200 caracteres. Avisa a la Dirección.');rows.push({id:randomId(),batch,...m,activity:`Protocolo ${slot.code} ${slotTitle(slot)}`,type:'Protocolo',slot:slot.code,hecho:act.label,parte:config.parteQueue?'pending':null,pilot:config.pilot,folder,base,index,name:filename(base,index,file.extension),extension:file.extension,blob:file.blob,registeredAt:file.registeredAt,gps:file.gps??null,gpsSource:file.gpsSource??'',tomadaEn:file.tomadaEn??null,diferida:!!file.diferida,savedAt:new Date().toISOString(),status:'pending',error:'',contentHash:crypto.subtle?await dropbox.contentHash(file.blob):''});}await putMany(rows);return rows;});
   protoDraft={};renderProtocol();await refresh();toast('Protocolo guardado en este dispositivo. Enviando a Dropbox…');showView('records');
   busy=false;lockComposer(false);renderDraft();renderRecords();
   if(navigator.onLine)await syncPhotos(rows.map(r=>r.id));
@@ -70,26 +84,35 @@ function toast(message){$('toast').textContent=message;$('toast').hidden=false;c
 function formError(message){$('form-error').textContent=message;$('form-error').hidden=!message;}
 function meta(){return{commune:$('commune').value,point:$('point').value,date:$('date').value,activity:$('activity').value,author:$('author').value.trim(),executor:$('executor').value,note:$('note').value.trim()};}
 function currentFolder(){return folderFor(config.root,$('commune').value)+(config.pilot?'/_PILOTO_CAPTURA':'');}
-function currentBase(){const m=meta(),a=ACTIVITIES.find(a=>a.label===m.activity);return m.point&&a?baseName(m.point,m.date,a.slug):null;}
+function currentBase(){if(E)return null;const m=meta(),a=ACTIVITIES.find(a=>a.label===m.activity);return m.point&&a?baseName(m.point,m.date,a.slug):null;}
+// The activity list follows the chosen location: its kind of location brings its stages (capture by stages only).
+function sincronizarEtapas(){if(!E)return;const etapas=etapasDe(ubicacionActual()),clave=etapas.map(e=>e.label).join('|');if($('activity').dataset.clave===clave)return;
+  const previa=$('activity').value;$('activity').dataset.clave=clave;
+  $('activity').innerHTML=`<option value="">${etapas.length?'Selecciona la etapa':'Primero elige la ubicación'}</option>`+etapas.map(e=>`<option value="${esc(e.label)}">${esc(e.codigo)} · ${esc(e.label)}</option>`).join('');
+  if(etapas.some(e=>e.label===previa))$('activity').value=previa;}
 function loadPoints(){
   const previous=$('point').value,query=$('point-search').value.toLocaleLowerCase('es').normalize('NFD').replace(/[\u0300-\u036f]/g,''),commune=$('commune').value;
   const matches=points.filter(p=>p.commune===commune&&(!query||(p.code+' '+p.address).toLocaleLowerCase('es').normalize('NFD').replace(/[\u0300-\u036f]/g,'').includes(query)));
-  $('point').innerHTML='<option value="">Selecciona un punto</option>'+matches.map(p=>`<option value="${esc(p.code)}">${esc(p.code)} · ${esc(p.address||p.type)}</option>`).join('')+'<option value="GENERAL">GENERAL · Novedad sin punto específico</option>';
+  $('point').innerHTML='<option value="">Selecciona un punto</option>'+matches.map(p=>`<option value="${esc(p.code)}">${esc(p.code)} · ${esc(p.address||p.type)}</option>`).join('')+(E?'':'<option value="GENERAL">GENERAL · Novedad sin punto específico</option>');
   if(matches.some(p=>p.code===previous)||previous==='GENERAL')$('point').value=previous;
   if(query&&matches.length===1)$('point').value=matches[0].code;
   renderContext();
 }
 function renderContext(){
+  sincronizarEtapas();
   const m=meta(),p=points.find(p=>p.code===m.point),act=ACTIVITIES.find(a=>a.label===m.activity);
   $('point-address').querySelector('span').textContent=p?(p.address||p.situation):m.point==='GENERAL'?'Novedad de la comuna sin un punto específico.':'Selecciona un punto del catálogo del proyecto.';
-  $('folder-commune').textContent=m.commune;
-  $('destination-description').textContent=config.pilot?'Prueba protegida: se usará Fotos/_PILOTO_CAPTURA.':'La comuna determina dónde se guardan tus fotografías.';
-  document.querySelector('.path-root').textContent=config.root.replace(/^\//,'');
+  $('folder-commune').textContent=E?(E.carpetasZona[m.commune]??m.commune):m.commune;
+  $('destination-description').textContent=config.pilot?'Prueba protegida: se usará Fotos/_PILOTO_CAPTURA.':E?'El frente, la ubicación y la etapa determinan dónde se guardan tus fotografías.':'La comuna determina dónde se guardan tus fotografías.';
+  document.querySelector('.path-root').textContent=(config.root??'').replace(/^\//,'');
   let base;try{base=currentBase()}catch{}
-  $('name-example').textContent=mode==='protocol'?`${m.point&&m.point!=='GENERAL'?m.point+'_'+m.date:'PUNTO_fecha'}_${act?.type==='Etapa'?act.slug:'etapa'}_31_camara_panoramica.jpg`:base?base+'.jpg':'PUNTO_fecha_actividad.jpg';
+  const e=etapaActual();
+  if(E)$('name-example').textContent=`${E.prefijo}-${m.point||'UBICACION'}-${e?.codigo??'E00'}-AAAAMMDD-hhmmss-1.jpg`;
+  else $('name-example').textContent=mode==='protocol'?`${m.point&&m.point!=='GENERAL'?m.point+'_'+m.date:'PUNTO_fecha'}_${act?.type==='Etapa'?act.slug:'etapa'}_31_camara_panoramica.jpg`:base?base+'.jpg':'PUNTO_fecha_actividad.jpg';
   $('note-optional').textContent=mode==='protocol'?'opcional':act?.type==='Novedad'?'obligatoria para novedades':'opcional para etapas';
   $('note').required=mode!=='protocol'&&act?.type==='Novedad';
-  renderDraft();
+  if(E)$('note-optional').textContent=/^Otro \(con nombre\)/.test(m.executor)?'obligatoria: quién ejecutó':'opcional';
+  if(E)renderProtocol();else renderDraft();
 }
 function nextIndex(base,folder,local=photos){let index=1;while(local.some(p=>p.base===base&&p.folder===folder&&p.index===index))index++;return index;}
 function renderDraft(){
@@ -151,7 +174,7 @@ function parteRecord(group){
   const tomas=group.filter(x=>x.blob&&x.tomadaEn).map(x=>x.tomadaEn).sort();
   return {version:1,id:p.batch,comuna:p.commune,punto:p.point,fecha:p.date,hecho:p.hecho,tipo:ACTIVITIES.find(a=>a.label===p.hecho)?.type??'',ejecuto:p.executor||'',observacion:p.note||'',registro:p.author,
     gps:best?{lat:best.gps.lat,lon:best.gps.lon,accuracy:best.gps.accuracy}:null,gpsOrigen:best?.gpsSource??'',
-    fotos:group.filter(x=>x.blob).map(x=>({nombre:x.name,ruta:x.dropboxPath??x.folder+'/'+x.name,toma:x.slot??null,tomadaEn:x.tomadaEn??null,diferida:!!x.diferida})),piloto:!!p.pilot,guardado:p.savedAt,app:'evidencias',
+    fotos:group.filter(x=>x.blob).map(x=>({nombre:x.name,ruta:x.dropboxPath??x.folder+'/'+x.name,dropbox_id:x.dropboxId??null,hash:x.contentHash||null,toma:x.slot??null,tomadaEn:x.tomadaEn??null,diferida:!!x.diferida})),piloto:!!p.pilot,guardado:p.savedAt,app:'evidencias',
     // When the first photo was shot (camera local time) and whether any photo was loaded later from the gallery.
     tomadaEn:tomas[0]??null,cargaDiferida:group.some(x=>x.diferida)};
 }
@@ -163,8 +186,10 @@ async function queueParte(){
     const p=group[0],path=`${config.parteQueue}/${p.pilot?'_PILOTO/':''}${p.commune}/${p.point}_${p.date}_${batch}.json`;
     try{
       // A conflict means an earlier attempt already left this exact file in the queue.
-      try{await dropbox.api('files/upload',null,{binary:new Blob([JSON.stringify(parteRecord(group),null,1)],{type:'application/json'}),args:{path,mode:'add',autorename:false,strict_conflict:true}});}
-      catch(error){if(!(error instanceof dropbox.DropboxError&&error.status===409&&String(error.message).includes('conflict')))throw error;}
+      const registro=new Blob([JSON.stringify(parteRecord(group),null,1)],{type:'application/json'});
+      if(dropbox.porEnlace())await dropbox.subirPorEnlace(path,registro,await dropbox.contentHash(registro));
+      else{try{await dropbox.api('files/upload',null,{binary:registro,args:{path,mode:'add',autorename:false,strict_conflict:true}});}
+      catch(error){if(!(error instanceof dropbox.DropboxError&&error.status===409&&String(error.message).includes('conflict')))throw error;}}
       for(const x of group){x.parte='queued';x.parteError='';x.partePath=path;x.parteAt=new Date().toISOString();}queued++;
     }catch(error){for(const x of group)x.parteError=error.message;}
     await putMany(group);
@@ -178,14 +203,20 @@ async function syncPhotos(ids=null){
     try{photos=await getAll();const selected=photos.filter(p=>p.status!=='sent'&&(!ids||ids.includes(p.id)));const folders=new Set();
       for(const p of selected){try{
         if(!p.contentHash)p.contentHash=await dropbox.contentHash(p.blob);
-        if(!folders.has(p.folder)){await dropbox.verifyFolder(p.folder);folders.add(p.folder);}
+        // A project that captures by stages creates <ubicación>/<etapa> on upload: only the zone's Fotos folder must exist.
+        // An external account cannot read Dropbox: the server checks its paths instead.
+        const carpetaBase=PROYECTO.capturaPorEtapas?p.folder.replace(/\/Fotos\/.*$/,'/Fotos'):p.folder;
+        if(!dropbox.porEnlace()&&!folders.has(carpetaBase)){await dropbox.verifyFolder(carpetaBase);folders.add(carpetaBase);}
         let result=null;for(let attempt=0;attempt<100;attempt++){
           await putMany([p]);
+          if(dropbox.porEnlace()){const r=await dropbox.subirPorEnlace(p.folder+'/'+p.name,p.blob,p.contentHash);if(r.estado==='conflicto'){p.index++;p.name=filename(p.base,p.index,p.extension);continue;}result=r;break;}
           try{const remote=await dropbox.metadata(p.folder+'/'+p.name);if(remote['.tag']==='file'&&remote.content_hash===p.contentHash){result=remote;break;}p.index++;p.name=filename(p.base,p.index,p.extension);continue;}catch(error){if(!(error instanceof dropbox.DropboxError&&error.status===409&&String(error.message).includes('not_found')))throw error;}
           try{result=await dropbox.upload(p);break;}catch(error){if(error instanceof dropbox.DropboxError&&error.status===409&&String(error.message).includes('conflict'))continue;throw error;}
         }
         if(!result)throw new Error('No se pudo asignar un nombre libre. Revisa el destino.');
-        p.status='sent';p.error='';p.dropboxId=result.id;p.dropboxPath=result.path_display;p.sentAt=new Date().toISOString();sent++;
+        // With a root by id the record keeps its own path (under the root's label) and the file's id, never the name
+        // Dropbox gives the folder today, so moving or renaming the folder breaks nothing stored.
+        p.status='sent';p.error='';p.dropboxId=result.id;p.dropboxPath=PROYECTO.raizPorId?p.folder+'/'+p.name:result.path_display;p.sentAt=new Date().toISOString();sent++;
       }catch(error){p.status='error';p.error=error.name==='TimeoutError'?'La respuesta tardó demasiado. Reintenta para comprobar la recepción sin duplicar.':error.message;failed++;}
         await putMany([p]);await refresh();
       }
@@ -234,7 +265,7 @@ $('records-list').addEventListener('click',async e=>{const b=e.target.closest('b
 document.querySelectorAll('[data-filter]').forEach(b=>b.addEventListener('click',()=>{filter=b.dataset.filter;document.querySelectorAll('[data-filter]').forEach(x=>x.classList.toggle('active',x===b));renderRecords();}));
 $('sync-all').addEventListener('click',()=>syncPhotos());$('export-all').addEventListener('click',()=>exportPhotos());
 $('settings-form').addEventListener('submit',e=>e.preventDefault());
-$('executor').addEventListener('change',()=>{try{localStorage.setItem(KEY,JSON.stringify({executor:$('executor').value}))}catch{}});
+$('executor').addEventListener('change',()=>{try{localStorage.setItem(KEY,JSON.stringify({executor:$('executor').value}))}catch{}if(E)renderContext();});
 $('verify-folder').addEventListener('click',async()=>{try{$('settings-result').textContent='Verificando…';const folder=currentFolder();await dropbox.verifyFolder(folder);$('settings-result').textContent='Carpeta encontrada: '+folder+'. Los permisos de escritura se comprobarán al enviar.';}catch(error){$('settings-result').textContent='No se pudo verificar: '+error.message;}});
 $('connection').addEventListener('click',openSettings);
 document.querySelectorAll('input[name="mode"]').forEach(r=>r.addEventListener('change',()=>setMode(r.value)));
@@ -353,8 +384,12 @@ async function init(){
   $('today-label').textContent=new Intl.DateTimeFormat('es-CL',{timeZone:'America/Santiago',day:'numeric',month:'long',year:'numeric'}).format(new Date());
   $('executor').innerHTML='<option value="">Selecciona quién ejecutó</option>'+EXECUTORS.map(x=>`<option>${esc(x)}</option>`).join('');if(EXECUTORS.includes(lastExecutor))$('executor').value=lastExecutor;
   $('activity').innerHTML='<option value="">Selecciona una actividad</option>'+['Etapa','Novedad'].map(type=>`<optgroup label="${type==='Etapa'?'Etapas de obra':'Novedades'}">${ACTIVITIES.filter(a=>a.type===type).map(a=>`<option>${esc(a.label)}</option>`).join('')}</optgroup>`).join('');
+  // Capture by stages: every record is a stage with its guided shots, so there is no «Etapa o novedad» mode.
+  if(E){document.querySelector('.mode-switch').hidden=true;setMode('protocol');}
   network();
-  try{const cfg=await cargarConfig();dropbox.configurarAlias(cfg.alias);config={...config,root:cfg.root,pilot:cfg.pilot,email:cfg.email,parteQueue:cfg.parteQueue??null,levantamientoQueue:cfg.levantamientoQueue??null,verPorUbicar:!!cfg.verPorUbicar,verTodo:!!cfg.verTodo};if(config.parteQueue)$('storage-note').textContent='Los registros locales pertenecen a este navegador. No borres sus datos antes de enviarlos. Cada registro recibido en Dropbox queda en cola para el parte diario de la planilla, y el proceso de la oficina lo escribe en su siguiente pasada.';$('author').value=cfg.email;$('author').disabled=true;}catch(error){formError('No se pudo verificar tu acceso: '+error.message+' Vuelve a iniciar sesión en la Intranet.');$('take-photo').disabled=true;$('add-files').disabled=true;}
+  try{const cfg=await cargarConfig();dropbox.configurarAlias(cfg.alias);dropbox.configurarSubida(cfg.subida);
+    // An external field supervisor only sees and sends in its zones.
+    if(Array.isArray(cfg.zonas)&&cfg.zonas.length)for(const o of [...$('commune').options])if(!cfg.zonas.includes(o.value))o.remove();config={...config,root:cfg.root,pilot:cfg.pilot,email:cfg.email,parteQueue:cfg.parteQueue??null,levantamientoQueue:cfg.levantamientoQueue??null,verPorUbicar:!!cfg.verPorUbicar,verTodo:!!cfg.verTodo};if(config.parteQueue)$('storage-note').textContent='Los registros locales pertenecen a este navegador. No borres sus datos antes de enviarlos. Cada registro recibido en Dropbox queda en cola para el parte diario de la planilla, y el proceso de la oficina lo escribe en su siguiente pasada.';$('author').value=cfg.email;$('author').disabled=true;}catch(error){formError('No se pudo verificar tu acceso: '+error.message+' Vuelve a iniciar sesión en la Intranet.');$('take-photo').disabled=true;$('add-files').disabled=true;}
   renderConnection();
   try{const response=await fetch(rutaArchivo('catalogue.json'));if(!response.ok)throw new Error('No se pudo cargar el catálogo.');points=await response.json();loadPoints();await database();storageReady=true;await refresh();if(navigator.storage?.persist)navigator.storage.persist().catch(()=>{});}catch(error){formError('No se pudo preparar el almacenamiento o el catálogo. '+error.message);$('take-photo').disabled=true;$('add-files').disabled=true;}
   // A project without survey forms has no «Levantamiento» screen.

@@ -30,7 +30,7 @@ const dateTime = (iso: string | null) =>
   iso ? new Intl.DateTimeFormat('es-CL', { timeZone: 'America/Santiago', dateStyle: 'short', timeStyle: 'short' }).format(new Date(iso)) : '—';
 const minutesSince = (iso: string, now: number) => Math.max(0, Math.round((now - new Date(iso).getTime()) / 60_000));
 const ago = (min: number) => (min < 1 ? 'hace menos de un minuto' : min < 60 ? `hace ${min} min` : `hace ${Math.round(min / 60)} h`);
-const fotoUrl = (ruta: string) => {
+const fotoDirecta = (ruta: string) => {
   const i = ruta.lastIndexOf('/');
   return `https://www.dropbox.com/home${encodeURI(ruta.slice(0, i))}?preview=${encodeURIComponent(ruta.slice(i + 1))}`;
 };
@@ -59,8 +59,10 @@ function Legend({ comunas, color }: { comunas: string[]; color: Record<string, s
 
 interface Tip { x: number; y: number; value: string; label: string; color: string }
 
-export default function PanelClient({ locale, slug, nombre, comunas, etapas: ETAPAS }: { locale: string; slug: string; nombre: string; comunas: string[]; etapas: string[] }) {
+export default function PanelClient({ locale, slug, nombre, comunas, etapas: ETAPAS, fotoPorServidor }: { locale: string; slug: string; nombre: string; comunas: string[]; etapas: string[]; fotoPorServidor: boolean }) {
   const COLOR = colores(comunas);
+  // A project whose root goes by id stores paths without the folder's name: the server finds where the photo is now.
+  const fotoUrl = (ruta: string) => (fotoPorServidor ? `/api/intranet/proyectos/${slug}/foto?ruta=${encodeURIComponent(ruta)}` : fotoDirecta(ruta));
   const proyecto = `/${locale}/intranet/proyectos/${slug}`;
   const [status, setStatus] = useState<Status>('loading');
   const [error, setError] = useState('');

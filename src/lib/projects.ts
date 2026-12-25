@@ -1,5 +1,5 @@
 import { isIntranetAdmin, emailInAllowlists } from '@/lib/session';
-import { personaVigente } from '@/lib/personas';
+import { personaVigente, registroExterno, ROLES_EXTERNOS, type RolPersona } from '@/lib/personas';
 
 /**
  * Projects the Intranet groups its tools under. Each project gets its own mini-site at
@@ -15,13 +15,14 @@ import { personaVigente } from '@/lib/personas';
  * docs/arquitectura-control-y-seguimiento.md walks through it.
  */
 
-export type ProjectRole = 'tecnico' | 'gestion' | 'calidad' | 'personas';
+export type ProjectRole = 'tecnico' | 'gestion' | 'calidad' | 'personas' | 'terreno_externo';
 
 export const ROLE_LABEL: Record<ProjectRole, string> = {
   tecnico: 'Terreno',
   gestion: 'Gestión y control',
   calidad: 'Calidad de fibra',
   personas: 'Personas del proyecto',
+  terreno_externo: 'Terreno externo',
 };
 
 export interface ProjectModule {
@@ -45,6 +46,11 @@ export interface Project {
   members: Partial<Record<ProjectRole, string[]>>;
   /** Who administers «Personas del proyecto» (besides the Intranet admins). */
   adminPersonas: string[];
+  /**
+   * Roles «Personas del proyecto» may give in this project. The fiber roles (DPR) give the project role «calidad»;
+   * «terreno_externo» (a subcontractor's field supervisor) gives the project role of the same name.
+   */
+  rolesPersonas: RolPersona[];
   comunas: string[];
   modules: ProjectModule[];
   evidencias?: EvidenciasConfig;
@@ -53,6 +59,30 @@ export interface Project {
 
 /** One activity of the parte diario: its label and file slug mirror the planilla's «Listas» sheet. */
 export type Actividad = [label: string, slug: string, tipo: 'Etapa' | 'Novedad'];
+
+/** One guided shot of a stage. A «documento» (a PDF, an OTDR file, a video) is listed as a reminder, not taken. */
+export interface Toma { codigo: string; label: string; tipo?: 'foto' | 'documento' }
+
+/** One stage of a kind of location, with its guided shots. Its label is the planilla's «Hecho» text. */
+export interface Etapa { codigo: string; label: string; tomas: Toma[] }
+
+/**
+ * Capture by stages (Costa Arauco): the stages depend on the kind of location (catalogue «grupo»), each stage has its
+ * guided shots, and photos are named <prefijo>-<ubicación>-<etapa>-<AAAAMMDD>-<hhmmss>-<n>.<ext> inside
+ * <raíz>/<carpeta de la zona>/Fotos/<ubicación>/<etapa>/. Without it the app works as for DPR.
+ */
+export interface CapturaPorEtapas {
+  prefijo: string;
+  /** Folder of each zone in Dropbox (the «frente» folders of Operaciones). */
+  carpetasZona: Record<string, string>;
+  etapas: Record<string, Etapa[]>;
+}
+
+/** The parte diario activities of a project that captures by stages: every stage, once, as an «Etapa». */
+export function actividadesDeEtapas(c: CapturaPorEtapas): Actividad[] {
+  const vistas = new Set<string>();
+  return Object.values(c.etapas).flat().filter(e => !vistas.has(e.label) && vistas.add(e.label)).map(e => [e.label, e.codigo.toLowerCase(), 'Etapa']);
+}
 
 /**
  * A project's Evidencias app. Settings that change per deployment are read from env vars, by the names given here, so
@@ -72,12 +102,28 @@ export interface EvidenciasConfig {
   levantamiento: boolean;
   /** Comunas with a fiber survey (fibra_<Comuna>.json in the data folder); empty for none. */
   fibraComunas: string[];
-  /** Dropbox root the app shows before the config arrives. */
+  /**
+   * Dropbox root the app shows before the config arrives. With `env.raizId` it is only a label: every path starts with
+   * it, and the server and the app swap it for the root's fixed Dropbox id before calling Dropbox.
+   */
   raizPorDefecto: string;
+  /** What the app calls a zone («Comuna» in DPR, «Frente» in Costa Arauco) and the hint of the location search. */
+  etiquetaZona: string;
+  ejemploPunto: string;
   /** Who sees everything in the app («Por ubicar» points included), besides management. */
   verTodo: string[];
+  /** Capture by stages with guided shots and the project's own photo names (see CapturaPorEtapas). */
+  capturaPorEtapas?: CapturaPorEtapas;
+  /** Dropbox folders the app and the server never read or write, whatever the configuration says. */
+  rutasProhibidas?: string[];
   env: {
-    raiz: string;
+    /** Root by name (DPR). */
+    raiz?: string;
+    /**
+     * Root by its fixed Dropbox id («id:…»), which survives moving or renaming the folder (Costa Arauco). Paths are
+     * then kept relative to that root, so nothing stored ever depends on the folder's name or place.
+     */
+    raizId?: string;
     alias: string;
     piloto: string;
     colaParte: string;
@@ -96,6 +142,47 @@ export interface PanelConfig {
   legado?: boolean;
 }
 
+const foto = (codigo: string, label: string): Toma => ({ codigo, label });
+const doc = (codigo: string, label: string): Toma => ({ codigo, label, tipo: 'documento' });
+
+/** Costa Arauco's stages and guided shots per kind of location (CAR-01-ES-001 §4.1). */
+const CAPTURA_CAR: CapturaPorEtapas = {
+  prefijo: 'CAR',
+  // Names to confirm against Operaciones before the pilot (CAR-01-ES-001 §3.2).
+  carpetasZona: { R160: 'Ruta 160', LPR: 'Peajes LPR', CPD: 'CPD y centros de monitoreo' },
+  etapas: {
+    captura: [
+      { codigo: 'E00', label: 'Condición inicial', tomas: [foto('1', 'Orientación norte'), foto('2', 'Orientación sur'), foto('3', 'Orientación oriente'), foto('4', 'Orientación poniente'), foto('5', 'Empalme o luminaria existente'), foto('6', 'Calzada y berma'), foto('7', 'Daños preexistentes')] },
+      { codigo: 'E01', label: 'Replanteo y autorización de trabajo en ruta', tomas: [foto('1', 'Autorización vigente'), foto('2', 'Señalización instalada'), foto('3', 'Replanteo')] },
+      { codigo: 'E02', label: 'Mecánica de suelos', tomas: [foto('1', 'Toma de muestra'), doc('2', 'Certificado del laboratorio (PDF)')] },
+      { codigo: 'E03', label: 'Excavación y fundación', tomas: [foto('1', 'Excavación'), foto('2', 'Armadura y pernos antes de hormigonar'), foto('3', 'Guía del hormigón'), foto('4', 'Probetas')] },
+      { codigo: 'E04', label: 'Malla de puesta a tierra', tomas: [foto('1', 'Malla antes de tapar'), foto('2', 'Instrumento con la lectura (menos de 5 ohm)')] },
+      { codigo: 'E05', label: 'Poste de 14 m', tomas: [foto('1', 'Izado'), foto('2', 'Aplomado'), foto('3', 'Canastillo y brazo (en NT)'), foto('4', 'Placa del poste')] },
+      { codigo: 'E06', label: 'Canalización', tomas: [foto('1', 'Cañería galvanizada antes de tapar'), foto('2', 'Conduit antes de tapar'), foto('3', 'Cruces antes de tapar')] },
+      { codigo: 'E07', label: 'Energía', tomas: [foto('1', 'Empalme o subestación'), foto('2', 'Tablero'), foto('3', 'Protecciones'), foto('4', 'Supresor'), foto('5', 'Número de medidor')] },
+      { codigo: 'E08', label: 'Acometida de fibra', tomas: [foto('1', 'Derivación'), foto('2', 'Bandeja de empalme'), doc('3', 'Archivo OTDR')] },
+      { codigo: 'E09', label: 'Montaje de equipos', tomas: [foto('1', 'Cámara'), foto('2', 'Cámara dual térmica (en NT)'), foto('3', 'Gabinetes'), foto('4', 'Respaldo eléctrico'), foto('5', 'Etiqueta con número de serie de cada equipo')] },
+      { codigo: 'E10', label: 'Iluminación', tomas: [foto('1', 'Luminarias retiradas'), foto('2', 'Luminarias instaladas')] },
+      { codigo: 'E11', label: 'Energización y pruebas', tomas: [foto('1', 'Prueba de autonomía de 6 horas'), doc('2', 'Video del punto en la plataforma'), doc('3', 'Protocolo firmado')] },
+      { codigo: 'E12', label: 'Entrega', tomas: [foto('1', 'Punto terminado'), doc('2', 'As-built del punto'), foto('3', 'Observaciones del Inspector Fiscal cerradas')] },
+    ],
+    peaje: [
+      { codigo: 'E00', label: 'Condición inicial por vía y sala técnica', tomas: [foto('1', 'Cada vía'), foto('2', 'Sala técnica')] },
+      { codigo: 'E01', label: 'Tablero exclusivo y UPS de 10 kVA', tomas: [foto('1', 'Tablero exclusivo'), foto('2', 'UPS de 10 kVA')] },
+      { codigo: 'E02', label: 'Postación y montaje por vía', tomas: [foto('1', 'Postación'), foto('2', 'Montaje por vía'), foto('3', 'Serie de cada lector')] },
+      { codigo: 'E03', label: 'Cableado y comunicaciones', tomas: [foto('1', 'Cableado'), foto('2', 'Comunicaciones')] },
+      { codigo: 'E04', label: 'Integración y prueba de lectura por vía', tomas: [foto('1', 'Prueba de lectura por vía (las patentes de prueba solo en el protocolo)'), doc('2', 'Protocolo de prueba')] },
+    ],
+    recinto: [
+      { codigo: 'E00', label: 'Condición inicial y acta de disponibilidad', tomas: [foto('1', 'Condición inicial'), doc('2', 'Acta de disponibilidad')] },
+      { codigo: 'E01', label: 'Habilitación del recinto', tomas: [foto('1', 'Obra civil'), foto('2', 'Resistencia al fuego'), foto('3', 'Climatización'), foto('4', 'Instalación eléctrica')] },
+      { codigo: 'E02', label: 'Montaje de racks y equipos', tomas: [foto('1', 'Racks'), foto('2', 'Servidores y almacenamiento'), foto('3', 'Conmutación'), foto('4', 'Pantallas'), foto('5', 'Series de los equipos')] },
+      { codigo: 'E03', label: 'Configuración y pruebas de conmutación', tomas: [foto('1', 'Pruebas de conmutación')] },
+      { codigo: 'E04', label: 'Capacitación', tomas: [foto('1', 'Lista de asistencia')] },
+    ],
+  },
+};
+
 export const PROJECTS: Project[] = [
   {
     slug: 'dpr-antofagasta',
@@ -109,6 +196,7 @@ export const PROJECTS: Project[] = [
       gestion: ['PROYECTO_DPR_ANF_GESTION', 'INTRANET_PANEL_EMAILS'],
     },
     adminPersonas: ['iandaur@visionaria.cl', 'rmartinez@visionaria.cl'],
+    rolesPersonas: ['contratista_fo', 'inspector_fo', 'oficina'],
     comunas: ['Antofagasta', 'Calama', 'Tocopilla'],
     modules: [
       {
@@ -151,6 +239,8 @@ export const PROJECTS: Project[] = [
       levantamiento: true,
       fibraComunas: ['Antofagasta', 'Calama', 'Tocopilla'],
       raizPorDefecto: '/2026-DPR-ANF_OPERACIONES',
+      etiquetaZona: 'Comuna',
+      ejemploPunto: 'Ej. ANT-006 o Salvador Allende',
       // Iván Andaur assigns the survey.
       verTodo: ['iandaur@visionaria.cl'],
       env: {
@@ -163,6 +253,74 @@ export const PROJECTS: Project[] = [
       },
     },
     panel: { tokenEnv: 'PANEL_INGEST_TOKEN', legado: true },
+  },
+  {
+    // Costa Arauco: CAR-01-ES-001 (the project on this architecture) and CAR-01-ES-003 (handoff). Its zones are the
+    // three «frentes» of the contract; nothing here comes from DPR (rule 14 of the Sala).
+    slug: 'costa-arauco',
+    code: 'CAR',
+    name: 'Costa Arauco',
+    summary: 'Obras CCTV Etapa 1 · Ruta 160',
+    details: ['Contrato SCCA 04-DS150', 'Ruta 160 · Peajes LPR · CPD y centros de monitoreo'],
+    status: 'En preparación',
+    members: {
+      tecnico: ['PROYECTO_CAR_TERRENO'],
+      gestion: ['PROYECTO_CAR_GESTION'],
+    },
+    adminPersonas: ['cmejias@visionaria.cl', 'iandaur@visionaria.cl'],
+    rolesPersonas: ['terreno_externo'],
+    comunas: ['R160', 'LPR', 'CPD'],
+    modules: [
+      {
+        id: 'evidencias',
+        title: 'Evidencias de terreno',
+        description: 'Parte diario por etapa, con las tomas guiadas de cada una.',
+        href: '/api/evidencias/p/costa-arauco/app',
+        standalone: true,
+        roles: ['tecnico', 'gestion', 'terreno_externo'],
+      },
+      {
+        id: 'personas',
+        title: 'Personas del proyecto',
+        description: 'Supervisores de los subcontratistas: empresa, zonas y fecha de término del subcontrato.',
+        href: '/intranet/proyectos/costa-arauco/personas',
+        roles: ['personas'],
+      },
+      {
+        id: 'panel',
+        title: 'Panel del proyecto',
+        description: 'Avance por etapa y por frente, teléfonos con registros sin enviar y filas por corregir.',
+        href: '/intranet/proyectos/costa-arauco/panel',
+        roles: ['gestion'],
+      },
+    ],
+    evidencias: {
+      datos: 'proyectos/costa-arauco',
+      // Proposal of CAR-01-ES-001 §4 until the planillas CAR-04-PL-00x have their «Listas» loaded; the planilla prevails.
+      actividades: actividadesDeEtapas(CAPTURA_CAR),
+      ejecutores: ['Visionaria', 'Dictek', 'Santander Import', 'Distribuidora eléctrica', 'COAR', 'Otro (con nombre)'],
+      levantamiento: false,
+      fibraComunas: [],
+      // A label, not a folder: the root is PROYECTO_CAR_DROPBOX_ID (the «COAR-Gestion» folder's fixed id), so the folder
+      // can be moved or renamed in Dropbox without touching the app, the service or anything stored.
+      raizPorDefecto: '/CAR',
+      etiquetaZona: 'Frente',
+      ejemploPunto: 'Ej. R160-17 o Villa Alegre',
+      // The Director jefe ejecutivo del proyecto (CAR-01-ES-003 §4).
+      verTodo: ['cmejias@visionaria.cl'],
+      capturaPorEtapas: CAPTURA_CAR,
+      // The Sala is never read or written (rule 6 of CAR-01-ES-003).
+      rutasProhibidas: ['/Proyectos/2026-Sala_CostaArauco'],
+      env: {
+        raizId: 'PROYECTO_CAR_DROPBOX_ID',
+        alias: 'PROYECTO_CAR_DROPBOX_ALIAS',
+        piloto: 'PROYECTO_CAR_PILOTO',
+        colaParte: 'PROYECTO_CAR_COLA_PARTE',
+        colaLevantamiento: 'PROYECTO_CAR_COLA_LEVANTAMIENTO',
+        verTodo: 'PROYECTO_CAR_VER_TODO',
+      },
+    },
+    panel: { tokenEnv: 'PROYECTO_CAR_PANEL_TOKEN' },
   },
 ];
 
@@ -187,10 +345,18 @@ export function projectRoles(email: string, project: Project): ProjectRole[] {
   return roles;
 }
 
-/** The env-var roles plus «calidad» when the people registry lists the person, active and in date. */
+/**
+ * The env-var roles plus what the people registry gives, while the person is active and in date: «terreno_externo»
+ * for a subcontractor's field supervisor, «calidad» for the fiber roles.
+ */
 export async function projectRolesAsync(email: string, project: Project): Promise<ProjectRole[]> {
-  const roles = projectRoles(email, project);
-  if (await personaVigente(project.slug, email)) roles.push('calidad');
+  // An account a registry lists as external gets only what the registry gives, whatever staff list or domain it is in.
+  const externa = (await registroExterno(email, PROJECTS.map(p => p.slug))).registrado;
+  const roles = externa ? [] : projectRoles(email, project);
+  const persona = await personaVigente(project.slug, email);
+  const propios = persona?.roles.filter(r => project.rolesPersonas.includes(r)) ?? [];
+  if (propios.some(r => ROLES_EXTERNOS.includes(r))) roles.push('terreno_externo');
+  if (propios.some(r => !ROLES_EXTERNOS.includes(r))) roles.push('calidad');
   return roles;
 }
 

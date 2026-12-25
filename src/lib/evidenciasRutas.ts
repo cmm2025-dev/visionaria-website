@@ -6,7 +6,9 @@ import { emailInAllowlists } from '@/lib/session';
 import { evidenciasBase, getProject, hasProjectRole, type Project } from '@/lib/projects';
 import {
   evidenciasAlias, evidenciasLevantamientoQueue, evidenciasParteQueue, evidenciasPilotMode, evidenciasRoot, mintDropboxToken,
+  prepararSubida, raizSegura, rutaProhibida,
 } from '@/lib/dropboxServer';
+import type { AccesoEvidencias } from '@/lib/evidenciasAuth';
 import { getPanelSnapshot } from '@/lib/panelStore';
 import { guardarLatido, leerLatido } from '@/lib/latidos';
 
@@ -85,6 +87,9 @@ function proyectoModulo(project: ConEvidencias): string {
     levantamiento: e.levantamiento,
     fibraComunas: e.fibraComunas,
     raizPorDefecto: e.raizPorDefecto,
+    capturaPorEtapas: e.capturaPorEtapas ?? null,
+    // Paths are stored relative to the root's label, never as Dropbox names them (see EvidenciasConfig.env.raizId).
+    raizPorId: !!e.env.raizId,
   };
   return `// Generado por el servidor desde src/lib/projects.ts.\nexport default ${JSON.stringify(datos)};\n`;
 }
@@ -119,6 +124,8 @@ function pagina(project: ConEvidencias): string {
     RAIZ: html(project.evidencias.raizPorDefecto.replace(/^\//, '')),
     COMUNA_INICIAL: html(project.comunas[0] ?? ''),
     COMUNAS_OPCIONES: project.comunas.map(c => `<option>${html(c)}</option>`).join(''),
+    ETIQUETA_ZONA: html(project.evidencias.etiquetaZona),
+    EJEMPLO_PUNTO: html(project.evidencias.ejemploPunto),
   };
   return readFileSync(path.join(ASSETS_DIR, 'index.html'), 'utf8').replace(/\{\{([A-Z_]+)\}\}/g, (todo, k) => valores[k] ?? todo);
 }
@@ -186,20 +193,29 @@ export async function configApp(req: NextRequest, slug: string) {
   if (!project) return noExiste();
   const acceso = await accesoEvidencias(req, project);
   if (!acceso) return sinAcceso();
-  const { email, completo, persona } = acceso;
-  const todo = verTodo(email, project);
-  // Field staff and management get the whole app; a registry-only account gets «Calidad de fibra» and nothing else
-  // (no queues, no Dropbox root).
+  const { email, completo, externo, persona } = acceso;
+  const todo = !externo && verTodo(email, project);
+  const calidad = !!persona && !externo;
+  // Field staff and management get the whole app. An external field supervisor gets the parte diario of its zones and
+  // uploads by one-file links (no Dropbox token, no aliases, no survey). A fiber-quality account gets «Calidad de
+  // fibra» and nothing else (no queues, no Dropbox root).
+  const zonas = externo ? project.comunas.filter(z => persona!.comunas.includes(z)) : completo ? project.comunas : [];
+  // A root by id that turns out to be inside a forbidden folder: no root, so the app sends nothing.
+  const raiz = (completo || externo) && (await raizSegura(project)) ? evidenciasRoot(project) : null;
   return NextResponse.json({
     email,
     proyecto: project.slug,
     completo,
-    areas: completo ? ['captura', 'registros', ...(project.evidencias.levantamiento ? ['levantamiento'] : []), ...(persona || todo ? ['calidad'] : [])] : ['calidad'],
+    externo,
+    subida: completo ? 'token' : externo ? 'enlace' : null,
+    zonas,
+    areas: completo ? ['captura', 'registros', ...(project.evidencias.levantamiento ? ['levantamiento'] : []), ...(calidad || todo ? ['calidad'] : [])]
+      : externo ? ['captura', 'registros'] : ['calidad'],
     persona: persona ? { nombre: persona.nombre, cargo: persona.cargo, empresa: persona.empresa, roles: persona.roles, comunas: persona.comunas } : null,
-    root: completo ? evidenciasRoot(project) : null,
+    root: raiz,
     pilot: evidenciasPilotMode(project),
-    parteQueue: completo ? evidenciasParteQueue(project) : null,
-    levantamientoQueue: completo ? evidenciasLevantamientoQueue(project) : null,
+    parteQueue: raiz ? evidenciasParteQueue(project) : null,
+    levantamientoQueue: completo && raiz ? evidenciasLevantamientoQueue(project) : null,
     verTodo: todo,
     alias: completo ? evidenciasAlias(project) : [],
     verPorUbicar: todo,
@@ -214,7 +230,8 @@ export async function configApp(req: NextRequest, slug: string) {
 export async function tokenDropbox(req: NextRequest, slug: string) {
   const project = proyectoEvidencias(req, slug);
   if (!project) return noExiste();
-  if (!requireEvidenciasTech(req, project)) return sinAcceso();
+  // Only staff: an external account never gets a token (it reaches the whole Dropbox app), it uploads by links.
+  if (!(await requireEvidenciasTech(req, project))) return sinAcceso();
   try {
     const { token, expiresAt, pathRoot } = await mintDropboxToken(project);
     return NextResponse.json({ token, expiresAt, pathRoot });
@@ -227,10 +244,11 @@ export async function tokenDropbox(req: NextRequest, slug: string) {
 export async function latidoApp(req: NextRequest, slug: string) {
   const project = proyectoEvidencias(req, slug);
   if (!project) return noExiste();
-  const email = requireEvidenciasTech(req, project);
-  if (!email) return sinAcceso();
+  // Staff and external field supervisors: the office wants to see every phone that keeps records unsent.
+  const acceso = await accesoEvidencias(req, project);
+  if (!acceso || !(acceso.completo || acceso.externo)) return sinAcceso();
   if (!project.panel) return NextResponse.json({ ok: true, guardado: false });
-  const latido = leerLatido(email, await req.json().catch(() => null));
+  const latido = leerLatido(acceso.email, await req.json().catch(() => null));
   if (!latido) return NextResponse.json({ error: 'bad_request' }, { status: 400 });
   try {
     await guardarLatido(project, latido);
@@ -256,4 +274,89 @@ export async function estadoLevantamiento(req: NextRequest, slug: string) {
       : { generado: snapshot?.generado ?? null, levantamientos: [], fibra: [] },
     { headers: { 'Cache-Control': 'private, no-store' } },
   );
+}
+
+interface Ubicacion { code: string; commune: string; grupo?: string }
+const catalogos = new Map<string, Ubicacion[]>();
+
+function catalogo(project: ConEvidencias): Ubicacion[] {
+  if (!catalogos.has(project.slug)) {
+    catalogos.set(project.slug, JSON.parse(readFileSync(path.join(ASSETS_DIR, project.evidencias.datos, 'catalogue.json'), 'utf8')));
+  }
+  return catalogos.get(project.slug)!;
+}
+
+const ARCHIVO_FOTO = /^[A-Za-z0-9._-]{1,120}\.(jpe?g|png|webp|heic|heif)$/i;
+const ARCHIVO_REGISTRO = /^[A-Za-z0-9._-]{1,150}\.json$/i;
+const PILOTO_FOTOS = '_PILOTO_CAPTURA';
+const PILOTO_COLA = '_PILOTO';
+
+/**
+ * Where an external field supervisor may write, or why not. Only:
+ *  - photos: <raíz>/<carpeta de una de sus zonas>/Fotos/[_PILOTO_CAPTURA/]<ubicación de esa zona>/<etapa de esa ubicación>/<foto>
+ *    (without capture by stages: <raíz>/<zona>/Fotos/[_PILOTO_CAPTURA/]<foto>);
+ *  - records: <cola del parte diario>/[_PILOTO/]<una de sus zonas>/<registro>.json.
+ * The pilot folders are required in pilot mode and refused outside it. 200 characters at most (rule 21 of the Sala).
+ */
+function motivoRutaExterna(project: ConEvidencias, acceso: AccesoEvidencias, ruta: string): string | null {
+  if (ruta.length > 200) return 'La ruta supera los 200 caracteres.';
+  if (!ruta.startsWith('/') || ruta.includes('..') || ruta.includes('//') || /[\\\u0000-\u001f]/.test(ruta)) return 'La ruta no es válida.';
+  if (rutaProhibida(project, ruta)) return 'La ruta está en una carpeta prohibida.';
+  const raiz = evidenciasRoot(project)?.replace(/\/+$/, '');
+  const cola = evidenciasParteQueue(project);
+  const piloto = evidenciasPilotMode(project);
+  const zonas = project.comunas.filter(z => acceso.persona?.comunas.includes(z));
+  const etapas = project.evidencias.capturaPorEtapas;
+  const minus = ruta.toLowerCase();
+  for (const zona of zonas) {
+    const carpeta = etapas?.carpetasZona[zona] ?? zona;
+    const fotos = raiz ? `${raiz}/${carpeta}/Fotos/` : null;
+    if (fotos && minus.startsWith(fotos.toLowerCase())) {
+      const partes = ruta.slice(fotos.length).split('/');
+      if ((partes[0] === PILOTO_FOTOS) !== piloto) return piloto ? 'En modo piloto, las fotos van a _PILOTO_CAPTURA.' : 'La carpeta piloto no está activa.';
+      if (piloto) partes.shift();
+      if (!etapas) return partes.length === 1 && ARCHIVO_FOTO.test(partes[0]) ? null : 'La ruta de la foto no es válida.';
+      if (partes.length !== 3 || !ARCHIVO_FOTO.test(partes[2])) return 'La ruta de la foto no es válida.';
+      const ubicacion = catalogo(project).find(u => u.code === partes[0] && u.commune === zona);
+      if (!ubicacion) return 'La ubicación no es de tus zonas.';
+      if (!(etapas.etapas[ubicacion.grupo ?? ''] ?? []).some(e => e.codigo === partes[1])) return 'La etapa no corresponde a la ubicación.';
+      return null;
+    }
+    for (const base of cola ? [`${cola}/${zona}/`, `${cola}/${PILOTO_COLA}/${zona}/`] : []) {
+      if (!minus.startsWith(base.toLowerCase())) continue;
+      if (base.includes(`/${PILOTO_COLA}/`) !== piloto) return piloto ? 'En modo piloto, los registros van a la cola _PILOTO.' : 'La cola piloto no está activa.';
+      return ARCHIVO_REGISTRO.test(ruta.slice(base.length)) ? null : 'El nombre del registro no es válido.';
+    }
+  }
+  return 'Solo puedes enviar a las carpetas de tus zonas.';
+}
+
+/**
+ * An external field supervisor asks to upload one file at one exact path. The server checks the path against its
+ * company's zones and the project, and answers with a Dropbox link for that file only (or says it is already there).
+ */
+export async function subidaApp(req: NextRequest, slug: string) {
+  const project = proyectoEvidencias(req, slug);
+  if (!project) return noExiste();
+  const acceso = await accesoEvidencias(req, project);
+  if (!acceso) return sinAcceso();
+  // Staff upload with their token; links are only for external accounts.
+  if (!acceso.externo) return NextResponse.json({ error: 'forbidden' }, { status: 403 });
+  if (req.headers.get('sec-fetch-site') && req.headers.get('sec-fetch-site') !== 'same-origin') {
+    return NextResponse.json({ error: 'forbidden' }, { status: 403 });
+  }
+  const body = (await req.json().catch(() => null)) as { ruta?: unknown; hash?: unknown } | null;
+  const ruta = typeof body?.ruta === 'string' ? body.ruta : '';
+  const hash = typeof body?.hash === 'string' ? body.hash : '';
+  if (!/^[0-9a-f]{64}$/.test(hash)) return NextResponse.json({ error: 'Falta la huella del archivo.' }, { status: 400 });
+  const motivo = (await raizSegura(project)) ? motivoRutaExterna(project, acceso, ruta) : 'La raíz del proyecto está en una carpeta prohibida.';
+  if (motivo) {
+    console.warn(`${project.slug}: subida rechazada a ${acceso.email}: ${motivo} (${ruta.slice(0, 200)})`);
+    return NextResponse.json({ error: motivo }, { status: 403 });
+  }
+  try {
+    return NextResponse.json(await prepararSubida(project, ruta, hash), { headers: { 'Cache-Control': 'no-store' } });
+  } catch (error) {
+    return NextResponse.json({ error: error instanceof Error ? error.message : 'dropbox_unavailable' }, { status: 503 });
+  }
 }

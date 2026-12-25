@@ -8,5 +8,5 @@ export default async function ProjectPanelPage({ params }: { params: Promise<{ l
   const project = getProject(slug);
   if (!project?.panel) notFound();
   const etapas = (project.evidencias?.actividades ?? []).filter(([, , tipo]) => tipo === 'Etapa').map(([label]) => label);
-  return <PanelClient locale={locale} slug={project.slug} nombre={project.name} comunas={project.comunas} etapas={etapas} />;
+  return <PanelClient locale={locale} slug={project.slug} nombre={project.name} comunas={project.comunas} etapas={etapas} fotoPorServidor={!!project.evidencias?.env.raizId} />;
 }
