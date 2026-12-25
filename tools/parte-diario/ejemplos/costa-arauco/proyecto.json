@@ -2,9 +2,17 @@
   "licitacion": "SCCA 04-DS150",
   "nombre": "Costa Arauco",
   "asunto_max": 120,
-  "dominios_internos": ["visionaria.cl"],
-  "correo": { "remitente": "reportes@visionaria.cl" },
+  "dominios_internos": [
+    "visionaria.cl"
+  ],
+  "correo": {
+    "remitente": "reportes@visionaria.cl"
+  },
   "destinatarios": {
-    "fallas": ["cmejias@visionaria.cl", "iandaur@visionaria.cl"]
-  }
+    "fallas": [
+      "cmejias@visionaria.cl",
+      "iandaur@visionaria.cl"
+    ]
+  },
+  "feriados": []
 }

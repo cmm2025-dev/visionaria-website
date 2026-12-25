@@ -1,0 +1,122 @@
+"""Motor de plazos (E2.1 de Costa Arauco): cada tipo de plazo de plazos_contrato.json, feriados, semáforo y alertas.
+
+Los feriados de estas pruebas son datos de prueba, no la tabla oficial (que se lee del registro maestro CAR-01-RG-001).
+"""
+import datetime
+import os
+import sys
+import unittest
+
+sys.path.insert(0, os.path.join(os.path.dirname(__file__), '..'))
+from parte import plazos  # noqa: E402
+
+D = datetime.date
+H = datetime.datetime
+# Datos de prueba: jueves 31-12-2026 y viernes 01-01-2027 como feriados, y algo de 2027.
+FERIADOS = plazos.Feriados(['2026-12-31', '2027-01-01', '2027-04-02', '2027-05-21'])
+C = plazos.contrato()
+
+
+class Calendario(unittest.TestCase):
+    def test_habil(self):
+        self.assertTrue(FERIADOS.habil(D(2026, 12, 30)))       # miércoles
+        self.assertFalse(FERIADOS.habil(D(2027, 1, 1)))        # feriado
+        self.assertFalse(FERIADOS.habil(D(2027, 1, 2)))        # sábado
+
+    def test_sumar_habiles_salta_fin_de_semana_y_feriados(self):
+        # Desde el lunes 28-12-2026: martes 29, miércoles 30, (31 y 01 feriados, 02-03 fin de semana), lunes 04-01.
+        self.assertEqual(plazos.sumar_habiles(D(2026, 12, 28), 3, FERIADOS), D(2027, 1, 4))
+        self.assertEqual(plazos.sumar_habiles(D(2027, 1, 4), -3, FERIADOS), D(2026, 12, 28))
+        self.assertEqual(plazos.sumar_habiles(D(2027, 1, 1), 0, FERIADOS), D(2027, 1, 4))
+
+
+class TiposDePlazo(unittest.TestCase):
+    def test_todos_los_plazos_del_contrato_tienen_unidad_conocida(self):
+        self.assertEqual(len(C), 24)
+        for p in C.values():
+            self.assertIn(p['plazo']['unidad'], plazos.UNIDADES, p['id'])
+
+    def test_dias_habiles_desde_la_firma(self):
+        # Firma el lunes 28-12-2026: CTAIMA en 3 días hábiles, pólizas en 5.
+        self.assertEqual(plazos.calcular(C['CTAIMA'], D(2026, 12, 28), FERIADOS)['limite'], D(2027, 1, 4))
+        self.assertEqual(plazos.calcular(C['POLIZAS'], D(2026, 12, 28), FERIADOS)['limite'], D(2027, 1, 6))
+
+    def test_estado_de_pago_primeros_3_habiles_del_mes(self):
+        # Enero de 2027: 01 feriado, 02-03 fin de semana → lunes 04, martes 05, miércoles 06.
+        self.assertEqual(plazos.calcular(C['EP_MENSUAL'], D(2027, 1, 1), FERIADOS)['limite'], D(2027, 1, 6))
+
+    def test_dias_corridos(self):
+        r = plazos.calcular(C['COBRO'], D(2027, 3, 10), FERIADOS)                     # 20 días corridos (cl. 35.6)
+        self.assertEqual(r['limite'], D(2027, 3, 30))
+        self.assertEqual(plazos.calcular(C['ACCION_LEGAL'], D(2027, 3, 10), FERIADOS)['limite'], D(2027, 3, 13))
+
+    def test_corridos_antes_de_un_evento(self):
+        # Renovación de la boleta 30 días antes de su vencimiento.
+        r = plazos.calcular(C['BOLETA_RENOVACION'], D(2027, 1, 5), FERIADOS, evento=D(2027, 6, 30))
+        self.assertEqual(r['limite'], D(2027, 5, 31))
+
+    def test_habiles_antes_de_un_evento(self):
+        # Multa: 15 días hábiles antes del vencimiento para COAR (viernes 28-05-2027, con el 21-05 feriado).
+        r = plazos.calcular(C['MULTA_MOP'], D(2027, 4, 1), FERIADOS, evento=D(2027, 5, 28))
+        self.assertEqual(r['limite'], D(2027, 5, 6))
+
+    def test_antes_de_sin_evento_es_un_error(self):
+        with self.assertRaises(plazos.PlazoError):
+            plazos.calcular(C['SUBCONTRATO'], D(2027, 1, 5), FERIADOS)
+        r = plazos.calcular(C['SUBCONTRATO'], D(2027, 1, 5), FERIADOS, evento=D(2027, 2, 1))
+        self.assertEqual(r['limite'], D(2027, 2, 1))
+
+    def test_inmediato_conserva_la_hora(self):
+        r = plazos.calcular(C['ACCIDENTE'], H(2027, 3, 2, 10, 15), FERIADOS)
+        self.assertEqual((r['limite'], r['limite_hora']), (D(2027, 3, 2), H(2027, 3, 2, 10, 15)))
+
+    def test_fijado_por_el_documento(self):
+        with self.assertRaises(plazos.PlazoError):
+            plazos.calcular(C['ORDEN_ESCRITA'], D(2027, 3, 1), FERIADOS)
+        r = plazos.calcular(C['ORDEN_ESCRITA'], D(2027, 3, 1), FERIADOS, fijada=D(2027, 3, 12))
+        self.assertEqual(r['limite'], D(2027, 3, 12))
+        self.assertEqual(r['interno']['alerta'], D(2027, 3, 10))      # regla interna: aviso 2 días antes
+
+    def test_mensual_es_el_ultimo_habil_del_mes(self):
+        self.assertEqual(plazos.calcular(C['ACTA_PREVENCION'], D(2027, 7, 3), FERIADOS)['limite'], D(2027, 7, 30))
+
+    def test_reclamo_en_el_estado_de_pago_siguiente(self):
+        r = plazos.calcular(C['RECLAMO_EP'], D(2026, 12, 15), FERIADOS)
+        self.assertEqual(r['limite'], D(2027, 1, 6))
+
+    def test_ampliacion_de_plazo_con_regla_interna(self):
+        r = plazos.calcular(C['AMPLIACION_PLAZO'], H(2027, 6, 1, 8, 0), FERIADOS)
+        self.assertEqual(r['limite'], D(2027, 7, 1))                                 # 30 días corridos (DS 150 4.3.4)
+        self.assertEqual(r['interno']['aviso'], H(2027, 6, 3, 8, 0))                 # aviso en 48 horas
+        self.assertEqual(r['interno']['antecedentes'], D(2027, 6, 16))               # antecedentes en 15 días
+        self.assertTrue(any('fase' in n for n in r['notas']))
+
+    def test_avisa_si_faltan_feriados_del_anio(self):
+        r = plazos.calcular(C['CTAIMA'], D(2028, 3, 1), FERIADOS)
+        self.assertTrue(any('2028' in n for n in r['notas']), r['notas'])
+        self.assertFalse(plazos.calcular(C['CTAIMA'], D(2027, 3, 1), FERIADOS)['notas'])
+
+
+class SemaforoYAlertas(unittest.TestCase):
+    def test_semaforo(self):
+        lim = D(2027, 3, 20)
+        self.assertEqual(plazos.semaforo(lim, D(2027, 3, 14)), 'verde')     # 6 días
+        self.assertEqual(plazos.semaforo(lim, D(2027, 3, 15)), 'amarillo')  # 5
+        self.assertEqual(plazos.semaforo(lim, D(2027, 3, 18)), 'amarillo')  # 2
+        self.assertEqual(plazos.semaforo(lim, D(2027, 3, 19)), 'rojo')      # 1
+        self.assertEqual(plazos.semaforo(lim, D(2027, 3, 20)), 'rojo')      # vence hoy
+        self.assertEqual(plazos.semaforo(lim, D(2027, 3, 21)), 'vencido')
+        self.assertEqual(plazos.semaforo(lim, D(2027, 3, 21), cerrado=True), 'cerrado')
+
+    def test_alertas_a_5_y_2_dias_una_sola_vez(self):
+        lim = D(2027, 3, 20)
+        self.assertEqual(plazos.alertas_debidas(lim, D(2027, 3, 14)), [])
+        self.assertEqual(plazos.alertas_debidas(lim, D(2027, 3, 15)), ['5_dias'])
+        self.assertEqual(plazos.alertas_debidas(lim, D(2027, 3, 16), enviadas=['5_dias']), [])
+        self.assertEqual(plazos.alertas_debidas(lim, D(2027, 3, 18), enviadas=['5_dias']), ['2_dias'])
+        self.assertEqual(plazos.alertas_debidas(lim, D(2027, 3, 21), enviadas=['5_dias', '2_dias']), ['vencida'])
+        self.assertEqual(plazos.alertas_debidas(lim, D(2027, 3, 22), enviadas=['5_dias', '2_dias', 'vencida']), [])
+
+
+if __name__ == '__main__':
+    unittest.main()

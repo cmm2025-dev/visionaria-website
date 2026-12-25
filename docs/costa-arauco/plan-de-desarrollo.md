@@ -1,6 +1,7 @@
 # Costa Arauco · Plan de desarrollo
 
-Respuesta del área de desarrollo al traspaso `CAR-01-ES-003` (25-12-2026). Contrasta cada entrega con el código del
+Respuesta del área de desarrollo al traspaso `CAR-01-ES-003` (25-12-2026). El avance por fases y la bitácora se llevan
+en `roadmap.md`. Contrasta cada entrega con el código del
 repositorio al 25-12-2026 (`main` en `9706041`) y fija lo que desarrollo necesita para cumplir las fechas.
 
 ---

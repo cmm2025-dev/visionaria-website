@@ -1,0 +1,283 @@
+{
+ "fuente": "CAR-01-ES-002, §3.4",
+ "dia_habil": "lunes a viernes sin feriados (tabla «Feriados» del registro maestro CAR-01-RG-001)",
+ "plazos": [
+  {
+   "id": "CTAIMA",
+   "gatillo": "Suscripción del contrato",
+   "comunica": "Documentos de trabajadores y empresas en CTAIMA (Twind)",
+   "plazo": {
+    "valor": 3,
+    "unidad": "dias_habiles"
+   },
+   "base": "cl. 15.6.1",
+   "consecuencia": "Sin acceso a terreno"
+  },
+  {
+   "id": "POLIZAS",
+   "gatillo": "Suscripción del contrato",
+   "comunica": "Copia íntegra de las pólizas y endosos",
+   "plazo": {
+    "valor": 5,
+    "unidad": "dias_habiles"
+   },
+   "base": "cl. 19.2",
+   "consecuencia": "Incumplimiento contractual"
+  },
+  {
+   "id": "CRONOGRAMA",
+   "gatillo": "Suscripción del contrato",
+   "comunica": "Cronograma actualizado (lo presenta COAR); correcciones a observaciones en 2 días hábiles",
+   "plazo": {
+    "valor": 10,
+    "unidad": "dias_habiles"
+   },
+   "base": "cl. 9.2; DS 150 numeral 4.3.2",
+   "consecuencia": "3 UTM por día (DS)"
+  },
+  {
+   "id": "EP_MENSUAL",
+   "gatillo": "Cada mes",
+   "comunica": "Estado de pago con documentación laboral y F-30 y F-30-1 propios y de cada subcontratista",
+   "plazo": {
+    "valor": 3,
+    "unidad": "dias_habiles",
+    "desde": "inicio del mes"
+   },
+   "base": "cl. 8.5; cl. 15.6.4; GGCA-072/26 c)",
+   "consecuencia": "No se cursa el pago; retención"
+  },
+  {
+   "id": "ACTA_PREVENCION",
+   "gatillo": "Cada mes",
+   "comunica": "Acta de la reunión mensual de prevención",
+   "plazo": {
+    "valor": 1,
+    "unidad": "mensual"
+   },
+   "base": "Reglamento Especial 4 d)",
+   "consecuencia": "Sanción del Reglamento"
+  },
+  {
+   "id": "BOLETA_RENOVACION",
+   "gatillo": "Vencimiento de la garantía de fiel cumplimiento",
+   "comunica": "Renovación de la boleta",
+   "plazo": {
+    "valor": 30,
+    "unidad": "dias_corridos",
+    "antes_de": "vencimiento"
+   },
+   "base": "cl. 18.2",
+   "consecuencia": "Cobro de la garantía (cl. 18.3)"
+  },
+  {
+   "id": "BOLETA_RECONSTITUCION",
+   "gatillo": "Cobro de la garantía",
+   "comunica": "Reconstitución",
+   "plazo": {
+    "valor": 15,
+    "unidad": "dias_corridos"
+   },
+   "base": "cl. 18.3",
+   "consecuencia": "Incumplimiento"
+  },
+  {
+   "id": "AMPLIACION_PLAZO",
+   "gatillo": "Hecho que afecta el plazo (CENCO o comisarías, energía, incendio, terceros, caso fortuito)",
+   "comunica": "Aviso a COAR y antecedentes con cronograma impactado",
+   "plazo": {
+    "valor": 30,
+    "unidad": "dias_corridos",
+    "condicion": "y mientras la fase siga en plazo"
+   },
+   "regla_interna": {
+    "aviso_horas": 48,
+    "antecedentes_dias": 15
+   },
+   "base": "DS 150 numeral 4.3.4; cl. 29.1.3; cl. 22",
+   "consecuencia": "Se pierde la ampliación"
+  },
+  {
+   "id": "CASO_FORTUITO",
+   "gatillo": "Evento de caso fortuito o fuerza mayor",
+   "comunica": "Aviso tan pronto como sea posible; comunicación escrita con detalle, duración prevista y medidas; aviso de cese",
+   "plazo": {
+    "valor": 0,
+    "unidad": "inmediato"
+   },
+   "regla_interna": {
+    "aviso_horas": 24
+   },
+   "base": "cl. 29.2.1 a–d",
+   "consecuencia": "Su cumplimiento oportuno es presupuesto de la tramitación (Circular, resp. N°384)"
+  },
+  {
+   "id": "COBRO",
+   "gatillo": "Hecho que da derecho a cobro o indemnización",
+   "comunica": "Solicitud escrita a COAR",
+   "plazo": {
+    "valor": 20,
+    "unidad": "dias_corridos"
+   },
+   "base": "cl. 35.6",
+   "consecuencia": "Se extingue el derecho"
+  },
+  {
+   "id": "RECLAMO_EP",
+   "gatillo": "Hecho reclamable ante el MOP",
+   "comunica": "Declaración en el estado de pago",
+   "plazo": {
+    "valor": 1,
+    "unidad": "estado_de_pago_siguiente"
+   },
+   "base": "cl. 8.11.1 g; cl. 22",
+   "consecuencia": "Se pierde el reclamo"
+  },
+  {
+   "id": "ORDEN_ESCRITA",
+   "gatillo": "Orden escrita de COAR",
+   "comunica": "Respuesta y cumplimiento",
+   "plazo": {
+    "unidad": "fijado_por_documento"
+   },
+   "regla_interna": {
+    "aviso_dias_antes": 2
+   },
+   "base": "cl. 21.2.1 a",
+   "consecuencia": "5 UF por día corrido"
+  },
+  {
+   "id": "REQUERIMIENTO_IF",
+   "gatillo": "Requerimiento de información de la Inspección Fiscal, vía COAR",
+   "comunica": "Entrega de la información",
+   "plazo": {
+    "unidad": "fijado_por_documento"
+   },
+   "base": "cl. 21.2.1 g",
+   "consecuencia": "3 UF por día"
+  },
+  {
+   "id": "MULTA_MOP",
+   "gatillo": "Multa del MOP notificada",
+   "comunica": "Pago a COAR o impugnación (cl. 13.5 y 22)",
+   "plazo": {
+    "valor": 15,
+    "unidad": "dias_habiles",
+    "antes_de": "vencimiento para COAR"
+   },
+   "base": "cl. 21.1.2",
+   "consecuencia": "Cobro y descuento"
+  },
+  {
+   "id": "ACCIDENTE",
+   "gatillo": "Accidente o incidente",
+   "comunica": "Aviso a COAR; al Centro de Operaciones de Tráfico si hay usuarios de la vía",
+   "plazo": {
+    "valor": 0,
+    "unidad": "inmediato"
+   },
+   "base": "Reglamento Especial 8.6 y 5 d) iv",
+   "consecuencia": "Sanción del Reglamento; 10 UF (cl. 21.2.1 c)"
+  },
+  {
+   "id": "CONDICION_PELIGROSA",
+   "gatillo": "Condición peligrosa",
+   "comunica": "Aviso a COAR",
+   "plazo": {
+    "valor": 0,
+    "unidad": "inmediato"
+   },
+   "base": "Reglamento Especial 6.2",
+   "consecuencia": "Sanción del Reglamento"
+  },
+  {
+   "id": "INCORPORACION",
+   "gatillo": "Incorporación de trabajadores o cambio de supervisión",
+   "comunica": "Aviso a COAR",
+   "plazo": {
+    "unidad": "antes_de",
+    "evento": "ingreso a faena"
+   },
+   "base": "Reglamento Especial 6.2 a)",
+   "consecuencia": "10 UF (cl. 21.2.1 c)"
+  },
+  {
+   "id": "ACCION_LEGAL",
+   "gatillo": "Notificación de una acción legal que pueda afectar a COAR",
+   "comunica": "Copia a COAR",
+   "plazo": {
+    "valor": 3,
+    "unidad": "dias_corridos"
+   },
+   "base": "cl. 28.2",
+   "consecuencia": "Incumplimiento"
+  },
+  {
+   "id": "CAUSAL_TERMINO",
+   "gatillo": "Incumplimiento que sea causal de término",
+   "comunica": "Aviso a COAR",
+   "plazo": {
+    "valor": 10,
+    "unidad": "dias_corridos"
+   },
+   "base": "cl. 32.3.2",
+   "consecuencia": "Término inmediato"
+  },
+  {
+   "id": "PERSONAL_CLAVE",
+   "gatillo": "Cambio de personal clave",
+   "comunica": "Solicitud de consentimiento",
+   "plazo": {
+    "unidad": "antes_de",
+    "evento": "cambio"
+   },
+   "base": "cl. 17",
+   "consecuencia": "50 UF por evento"
+  },
+  {
+   "id": "SUBCONTRATO",
+   "gatillo": "Nuevo subcontratista o cambio relevante de alcance o monto",
+   "comunica": "Solicitud de autorización",
+   "plazo": {
+    "unidad": "antes_de",
+    "evento": "ingreso"
+   },
+   "base": "cl. 27.1; GGCA-072/26 d)",
+   "consecuencia": "600 UF"
+  },
+  {
+   "id": "ADMINISTRADOR",
+   "gatillo": "Cambio del Administrador de Contrato",
+   "comunica": "Aviso con los datos del reemplazo",
+   "plazo": {
+    "valor": 15,
+    "unidad": "dias_corridos",
+    "antes_de": "cambio"
+   },
+   "base": "cl. 23.5",
+   "consecuencia": "Sigue vigente el anterior"
+  },
+  {
+   "id": "MAQUINARIA_TIERRA",
+   "gatillo": "Movimiento de tierra o tránsito de maquinaria pesada en la carretera",
+   "comunica": "Autorización de COAR",
+   "plazo": {
+    "unidad": "antes_de",
+    "evento": "ejecución"
+   },
+   "base": "Reglamento Especial 8.11 d) y 8.12",
+   "consecuencia": "Sanción del Reglamento"
+  },
+  {
+   "id": "ATR",
+   "gatillo": "Cada faena",
+   "comunica": "Procedimientos y permisos con visto bueno del DPR de COAR, y Autorización de Trabajo en Ruta",
+   "plazo": {
+    "unidad": "antes_de",
+    "evento": "faena"
+   },
+   "base": "Reglamento Especial 4 c) y 5 d) ii",
+   "consecuencia": "Sin autorización de trabajo"
+  }
+ ]
+}

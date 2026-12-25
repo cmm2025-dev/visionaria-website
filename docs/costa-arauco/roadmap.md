@@ -1,0 +1,187 @@
+# Costa Arauco · Roadmap de desarrollo y bitácora
+
+Documento vivo del área de desarrollo. Ordena las entregas E0 a E7 del traspaso `CAR-01-ES-003` en fases verificables y
+registra el avance. Cada fase termina con algo que se puede probar, y se publica en `main` solo con sus pruebas y las
+de regresión de DPR en verde (`node tools/pruebas-aislamiento/probar.mjs`).
+
+**Estados:** ✅ hecha · 🔄 en curso · ⏳ pendiente · ⛔ bloqueada por un dato externo.
+
+Las fechas objetivo son las del traspaso; las de las fases son internas de desarrollo.
+
+---
+
+## Resumen
+
+| Entrega | Objetivo | Estado | Avance |
+|---|---|---|---|
+| E0 · Varios proyectos | 08-01-2027 | ✅ en producción | 4/4 fases |
+| E1 · CAR base y terreno externo | Piloto semana del 11-01-2027 | 🔄 web en producción; falta servicio y prueba real | 5/7 fases |
+| E2 · Comunicaciones, plazos, hechos e instrucciones | 15-02-2027 | 🔄 en curso | 1/7 fases |
+| E3 · Personal habilitado | 15-02-2027 | ⏳ | 0/4 fases |
+| E4 · Prevención e incidentes | 15-03-2027 | ⏳ | 0/4 fases |
+| E5 · Señalización y segregación | 15-03-2027 | ⏳ | 0/4 fases |
+| E6 · Imprevistos y clima | 15-04-2027 | ⏳ | 0/5 fases |
+| E7 · Fibra subterránea e importación de línea base | 30-04-2027 | ⏳ | 0/4 fases |
+
+---
+
+## Cómo encaja cada módulo en la arquitectura
+
+Todos los módulos nuevos siguen el mismo camino que el parte diario, para respetar los principios de la arquitectura
+(la oficina no se expone, nada se borra, primero el teléfono):
+
+```
+App o Intranet ──► Dropbox: _Colas/<módulo>/ (un JSON por envío o solicitud)
+                        │
+Servicio de oficina ◄───┘  asigna folio y hora del servidor, calcula la huella SHA-256 y los plazos,
+   (PostgreSQL, solo        guarda sin borrar, escribe las planillas con LibreOffice, envía avisos INT
+    conexiones salientes)   │
+                            └──► resumen cifrado por proyecto ──► Intranet (solo los roles que corresponden)
+```
+
+- **Folios correlativos sin huecos:** los asigna solo el servicio, que es el único que escribe en la base.
+- **Hora del servidor:** la del servicio al registrar; la del teléfono o la Intranet queda como dato informativo.
+- **La Intranet nunca lee la base:** recibe un resumen cifrado con el token del proyecto, como el panel.
+- **Ningún correo sale a COAR ni al Inspector Fiscal:** el servicio solo envía correos internos (`correo.py`).
+
+---
+
+## E0 · Arquitectura con varios proyectos ✅
+
+| Fase | Contenido | Estado |
+|---|---|---|
+| E0.1 | Todo lo propio de un proyecto en `PROJECTS` | ✅ 25-12-2026 |
+| E0.2 | Panel y latidos por proyecto, con token propio | ✅ 25-12-2026 |
+| E0.3 | App por proyecto (`/api/evidencias/p/<slug>`), almacenamiento separado en el teléfono | ✅ 25-12-2026 |
+| E0.4 | Pruebas de aislamiento repetibles | ✅ 25-12-2026 |
+
+**Criterios:** DPR sigue igual · CAR se carga solo desde `PROJECTS` · aislamiento en verde. Cumplidos.
+
+---
+
+## E1 · CAR base y rol «terreno externo» 🔄
+
+| Fase | Contenido | Estado |
+|---|---|---|
+| E1.1 | Proyecto, frentes, catálogo de 34 ubicaciones | ✅ 25-12-2026 |
+| E1.2 | Parte diario por etapa con tomas guiadas, nombres y carpetas de CAR | ✅ 25-12-2026 |
+| E1.3 | Rol `terreno_externo`, enlaces por archivo, regla 12 | ✅ 25-12-2026 |
+| E1.4 | Raíz por id de Dropbox, guardia de la Sala | ✅ 25-12-2026 |
+| E1.5 | Publicación en `main` | ✅ 25-12-2026 (`ceac6db`) |
+| E1.6 | Segunda instancia del servicio (`car-parte`) y revisión de las planillas `CAR-04-PL-00x` | ⛔ servidor conectado, planillas |
+| E1.7 | Piloto en el frente CPD con Dropbox real | ⛔ variables de Vercel, carpetas en COAR-Gestion, supervisores cargados |
+
+**Criterios de aceptación (traspaso):**
+- [ ] Un supervisor externo captura sin señal, envía al recuperarla, y el registro llega a la planilla de su frente (E1.7).
+- [x] No ve registros de otra empresa ni de otra zona, ni los módulos de gestión (pruebas automáticas).
+- [x] Al vencer su fecha de término pierde el acceso (pruebas automáticas).
+
+---
+
+## E2 · Comunicaciones, plazos, hechos e instrucciones 🔄
+
+Base: ES-002 §3 y ES-001 §7. Es la entrega más grande; se divide así:
+
+| Fase | Contenido | Estado |
+|---|---|---|
+| E2.1 | **Motor de plazos:** fecha límite de cada tipo de plazo de `plazos.json` (días hábiles y corridos, «antes de», inmediato, fijado por el documento, mensual, estado de pago siguiente), feriados, semáforo y alertas a 5 y 2 días. Pruebas unitarias | ✅ 25-12-2026 |
+| E2.2 | **Libro en el servicio:** tablas `comunicaciones`, `com_documentos`, `com_eventos`, `plazos` y `feriados`; folios `CAR-CL-`, `CAR-INT-`, `CAR-EXT-` y `COAR-<n>` correlativos sin huecos; huella SHA-256 y hora del servidor; estados y «Vencida» automática; correcciones como folio nuevo que cita al anterior | ⏳ |
+| E2.3 | **Cola de correspondencia:** `_Colas/Correspondencia/` recibe `.eml` y `.msg` enviados y recibidos, que se registran con folio, huella y fecha de efecto (cl. 36.1). Feriados leídos de `CAR-01-RG-001` (hoja «Feriados») | ⛔ registro maestro en Operaciones |
+| E2.4 | **Intranet «Comunicaciones»** (solo `gestion`): libro, plazos con semáforo, búsqueda, ficha del folio y alta o cambio de estado, que viajan al servicio por la cola | ⏳ |
+| E2.5 | **Hechos e instrucciones:** pantalla en la app (`tecnico` registra sin ver el listado; `terreno_externo` no la ve), cola `_Colas/Hechos/`, tablas `hechos` y `hecho_envios`; correo INT al crearse; aviso a los 20 días de un hecho (la ampliación vence el día 30) y 2 días antes del vencimiento de una instrucción; un hecho abre su folio y su plazo | ⏳ |
+| E2.6 | **Expediente por tema e importación:** exportación ordenada de folios y documentos de un hecho, multa o reclamo; importación del libro llevado fuera del sistema, con sus fechas originales | ⏳ |
+| E2.7 | **Panel y avisos:** plazos por vencer y vencidos (sin contenido), hechos abiertos frente al límite de 30 días, instrucciones por vencer; avisos solo a `gestion` y `personas` | ⏳ |
+
+**Criterios de aceptación (traspaso):**
+- [ ] Folios correlativos sin huecos (E2.2).
+- [ ] Huella SHA-256 y hora del servidor en cada folio y documento (E2.2, E2.3).
+- [ ] Sin borrado: una corrección es un folio nuevo que cita al anterior (E2.2).
+- [ ] Fechas límite calculadas con `plazos.json` y la tabla de feriados (E2.1, E2.3).
+- [ ] Alertas a 5 y a 2 días, y estado «Vencida» automático (E2.1, E2.2, E2.7).
+- [ ] Expediente por tema exportable (E2.6).
+- [ ] Importa el libro llevado fuera del sistema, conservando las fechas originales (E2.6).
+- [ ] Ningún correo sale a COAR ni al Inspector Fiscal (pruebas de `correo.py`, ya existentes, y nuevas de E2.5).
+
+**Dependencias externas:** feriados de 2027 y 2028 en `CAR-01-RG-001` (pendiente 8) · modelos de carta `CAR-09-MD-001`
+(pendiente 4 de la Sala; no bloquean, el libro funciona sin ellos).
+
+---
+
+## E3 · Personal habilitado ⏳
+
+| Fase | Contenido | Estado |
+|---|---|---|
+| E3.1 | Lectura de la lista publicada por Prevención (`Común/Personal/`), tablas `trabajadores` (sin RUT), `habilitaciones`, `vehiculos`, `empresas_autorizadas` | ⏳ |
+| E3.2 | Estados «Habilitado», «Por vencer» (30 días o menos), «Bloqueado»; avisos INT de vencimientos, bloqueos y lista sin publicar por más de 7 días | ⏳ |
+| E3.3 | App: lista de habilitados por zona y empresa (el externo solo la suya, sin motivo de bloqueo), asistencia en faena que no deja elegir a un no habilitado, ficha de vehículos | ⏳ |
+| E3.4 | Cruce mensual con el F-30-1 | ⏳ |
+
+**Criterios:** un no habilitado no se puede elegir · el motivo que se muestra es genérico · ningún dato personal llega al
+teléfono · se avisan vencimientos y falta de publicación. **Depende de:** primera lista publicada (pendiente 7).
+
+---
+
+## E4 · Prevención e incidentes ⏳
+
+| Fase | Contenido | Estado |
+|---|---|---|
+| E4.1 | Botón «Incidente» sin señal (tipo, lugar, hora, fotos, testigos), cola y tabla `eventos_sso` | ⏳ |
+| E4.2 | Avisos INT inmediatos al Administrador, a Prevención y al Director; folio CL del aviso a COAR preparado en el libro (E2) | ⏳ |
+| E4.3 | Medidas, investigación y cierre: un evento no se cierra con medidas sin verificar | ⏳ |
+| E4.4 | Charla diaria con firma, listas de EPP y permisos; panel con días sin accidentes, eventos abiertos y medidas vencidas | ⏳ |
+
+**Depende de:** E2 (folios) · formato del informe PP09-F01 (pendiente 9).
+
+---
+
+## E5 · Señalización y segregación ⏳
+
+| Fase | Contenido | Estado |
+|---|---|---|
+| E5.1 | Plan de señalización por faena (`PSS-<ubicación>-<n>`) con versiones y tipologías del Plan de Gestión de Tránsito | ⏳ |
+| E5.2 | Autorización de trabajo en ruta con vigencia; aviso de vencimiento | ⏳ |
+| E5.3 | «Faena del día»: el parte diario de una ubicación se bloquea sin autorización vigente o sin la lista de verificación con fotos | ⏳ |
+| E5.4 | Panel: faenas activas con plan y autorización, y faenas con observaciones | ⏳ |
+
+**Depende de:** formato de la autorización (pendiente 9) · Plan de Gestión de Tránsito de COAR (pendiente 10).
+
+---
+
+## E6 · Imprevistos y clima ⏳
+
+| Fase | Contenido | Estado |
+|---|---|---|
+| E6.1 | Cálculo de horas, jornadas-cuadrilla, límites, alertas y holgura con `clima.json`, verificado contra `prueba_clima.json` | ⏳ |
+| E6.2 | App: chequeo de inicio de jornada por frente y botón «Detención» sin señal | ⏳ |
+| E6.3 | Clasificación A a D por `gestion`; plazos del numeral 4.3.4 y de la cl. 35.6 al libro (E2) | ⏳ |
+| E6.4 | Escritura en «Chequeo diario» y «Registro» de `CAR-06-RG-001` con LibreOffice, sin tocar fórmulas | ⏳ |
+| E6.5 | Panel: jornadas-cuadrilla perdidas frente a la holgura, eventos B, C y D abiertos | ⏳ |
+
+---
+
+## E7 · Fibra subterránea e importación de línea base ⏳
+
+| Fase | Contenido | Estado |
+|---|---|---|
+| E7.1 | Formulario «Tendido FO» de CAR y su generador de contrato de datos | ⛔ formulario de CAR |
+| E7.2 | Pantalla de fibra subterránea en la app (tramos, ductos, triducto, empalmes, certificación) | ⏳ |
+| E7.3 | Formulario de línea base y su pantalla (levantamiento) | ⛔ formulario de CAR |
+| E7.4 | Importación de la línea base hecha en Excel, con fotos y fechas originales | ⏳ |
+
+**Depende de:** coordenadas y tramos de la troncal (pendiente 6).
+
+---
+
+## Bitácora de avance
+
+Una línea por avance, la más reciente arriba. Incluye lo hecho, lo probado y lo que quedó pendiente.
+
+| Fecha | Fase | Avance |
+|---|---|---|
+| 25-12-2026 | E2.1 | Motor de plazos terminado (`tools/parte-diario/parte/plazos.py`): los 24 plazos del contrato, días hábiles y corridos, «antes de», inmediato con hora, fijado por el documento, mensual y estado de pago siguiente; reglas internas (aviso en 24 o 48 horas, antecedentes en 15 días, alerta 2 días antes); semáforo y alertas a 5 y 2 días, una sola vez. 17 pruebas nuevas en verde (27 con las de correo). Feriados por ahora en `proyecto.json` («feriados»); avisa si la fecha cae en un año sin feriados cargados. Supuesto: el semáforo y las alertas cuentan días corridos que faltan |
+| 25-12-2026 | — | Roadmap por fases y bitácora creados |
+| 25-12-2026 | E1.5 | E1 publicado en `main` (`ceac6db`). Vercel despliega Production |
+| 25-12-2026 | E1.4 | Raíz de CAR por id de Dropbox (`COAR-Gestion`); nada guarda el nombre de la carpeta; 82 pruebas en verde |
+| 25-12-2026 | E1.1–E1.3 | Proyecto CAR, parte diario por etapa, rol `terreno_externo` con enlaces por archivo, regla 12, guardia de la Sala |
+| 25-12-2026 | E0 | Código separado por proyecto, en producción (`9706041`) |
+| 25-12-2026 | — | Plan de desarrollo en respuesta al traspaso (`plan-de-desarrollo.md`) |
