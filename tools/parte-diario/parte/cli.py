@@ -160,7 +160,7 @@ def main(argv=None):
         with Office() as office:
             fibra.ingestar(dbx, conn)
             conn.commit()
-            for comuna in fibra.COMUNAS:
+            for comuna in fibra.comunas():
                 if comuna in fibra.config()['planillas']:
                     fibra.generar(dbx, office, conn, comuna, trabajo(), 0, tuple(args.forzar))
         return

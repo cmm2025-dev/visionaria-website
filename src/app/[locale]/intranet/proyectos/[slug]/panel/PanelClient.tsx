@@ -12,10 +12,10 @@ interface Punto { code: string; comuna: string; tipo: string; direccion: string 
 type Status = 'loading' | 'unauthenticated' | 'forbidden' | 'error' | 'ready';
 type Periodo = 'hoy' | '7' | '30' | 'todo';
 
-const COMUNAS = ['Antofagasta', 'Calama', 'Tocopilla'] as const;
-// Categorical slots 1-3 of the validated palette, dark steps, checked all-pairs against --card-bg.
-const COLOR: Record<string, string> = { Antofagasta: '#3987e5', Calama: '#d95926', Tocopilla: '#199e70' };
-const ETAPAS = ['Excavación', 'Hormigón', 'Izaje', 'Grout', 'Preempalme', 'Conexión eléctrica', 'Montaje tecnología', 'Fusión FO', 'Operativo'];
+// Categorical slots 1-3 of the validated palette, dark steps, checked all-pairs against --card-bg. Given to the project's
+// comunas in order; a project with more than three repeats them.
+const PALETA = ['#3987e5', '#d95926', '#199e70'];
+const colores = (comunas: string[]): Record<string, string> => Object.fromEntries(comunas.map((c, i) => [c, PALETA[i % PALETA.length]]));
 const CRITICAL = '#d03b3b';
 const GOOD = '#0ca30c';
 const POLL_MS = 60_000;
@@ -34,7 +34,7 @@ const fotoUrl = (ruta: string) => {
   const i = ruta.lastIndexOf('/');
   return `https://www.dropbox.com/home${encodeURI(ruta.slice(0, i))}?preview=${encodeURIComponent(ruta.slice(i + 1))}`;
 };
-const esNovedad = (r: PanelRegistro) => (r.tipo ?? (ETAPAS.includes(r.hecho) ? 'Etapa' : 'Novedad')) === 'Novedad';
+const esNovedad = (r: PanelRegistro, etapas: string[]) => (r.tipo ?? (etapas.includes(r.hecho) ? 'Etapa' : 'Novedad')) === 'Novedad';
 const porCorregir = (r: PanelRegistro) => !r.anulado && !!r.control && r.control !== 'OK';
 
 function daysBack(n: number, today: string): string[] {
@@ -44,13 +44,13 @@ function daysBack(n: number, today: string): string[] {
   return out;
 }
 
-function Legend({ comunas }: { comunas: string[] }) {
+function Legend({ comunas, color }: { comunas: string[]; color: Record<string, string> }) {
   if (comunas.length < 2) return null;
   return (
     <div className="flex flex-wrap gap-4 text-xs text-slate-300">
       {comunas.map(c => (
         <span key={c} className="inline-flex items-center gap-1.5">
-          <span className="inline-block w-3 h-3 rounded-sm" style={{ background: COLOR[c] }} />{c}
+          <span className="inline-block w-3 h-3 rounded-sm" style={{ background: color[c] }} />{c}
         </span>
       ))}
     </div>
@@ -59,14 +59,15 @@ function Legend({ comunas }: { comunas: string[] }) {
 
 interface Tip { x: number; y: number; value: string; label: string; color: string }
 
-export default function PanelClient({ locale }: { locale: string }) {
-  const proyecto = `/${locale}/intranet/proyectos/dpr-antofagasta`;
+export default function PanelClient({ locale, slug, nombre, comunas, etapas: ETAPAS }: { locale: string; slug: string; nombre: string; comunas: string[]; etapas: string[] }) {
+  const COLOR = colores(comunas);
+  const proyecto = `/${locale}/intranet/proyectos/${slug}`;
   const [status, setStatus] = useState<Status>('loading');
   const [error, setError] = useState('');
   const [snapshot, setSnapshot] = useState<PanelSnapshot | null>(null);
   const [puntos, setPuntos] = useState<Punto[]>([]);
   const [telefonos, setTelefonos] = useState<Latido[]>([]);
-  const [comuna, setComuna] = useState<'Todas' | (typeof COMUNAS)[number]>('Todas');
+  const [comuna, setComuna] = useState<string>('Todas');
   const [periodo, setPeriodo] = useState<Periodo>('7');
   const [now, setNow] = useState(() => Date.now());
   const [tip, setTip] = useState<Tip | null>(null);
@@ -76,7 +77,7 @@ export default function PanelClient({ locale }: { locale: string }) {
   useEffect(() => {
     let cancelled = false;
     const load = () =>
-      fetch('/api/intranet/panel', { cache: 'no-store' })
+      fetch(`/api/intranet/panel?p=${encodeURIComponent(slug)}`, { cache: 'no-store' })
         .then(async res => {
           if (cancelled) return;
           if (res.status === 401) return setStatus('unauthenticated');
@@ -97,17 +98,17 @@ export default function PanelClient({ locale }: { locale: string }) {
     const poll = setInterval(load, POLL_MS);
     const tick = setInterval(() => setNow(Date.now()), 30_000);
     return () => { cancelled = true; clearInterval(poll); clearInterval(tick); };
-  }, []);
+  }, [slug]);
 
   const today = chileDate(new Date(now));
-  const comunasSel = comuna === 'Todas' ? [...COMUNAS] : [comuna];
+  const comunasSel = comuna === 'Todas' ? comunas : [comuna];
 
   const view = useMemo(() => {
-    const vivos = (snapshot?.registros ?? []).filter(r => !r.anulado && comunasSel.includes(r.comuna as (typeof COMUNAS)[number]));
+    const vivos = (snapshot?.registros ?? []).filter(r => !r.anulado && comunasSel.includes(r.comuna));
     const nDias = periodo === 'hoy' ? 1 : periodo === '7' ? 7 : periodo === '30' ? 30 : 0;
     const desde = nDias ? daysBack(nDias, today)[0] : '0000-00-00';
     const enPeriodo = vivos.filter(r => r.fecha >= desde);
-    const puntosSel = puntos.filter(p => comunasSel.includes(p.comuna as (typeof COMUNAS)[number]));
+    const puntosSel = puntos.filter(p => comunasSel.includes(p.comuna));
 
     // A point "reached" a stage when any live record of that stage exists for it.
     const alcanzados = new Map<string, Set<string>>();
@@ -136,7 +137,7 @@ export default function PanelClient({ locale }: { locale: string }) {
       return {
         comuna: c,
         hechos: enPeriodo.filter(de).length,
-        novedades: enPeriodo.filter(r => de(r) && esNovedad(r)).length,
+        novedades: enPeriodo.filter(r => de(r) && esNovedad(r, ETAPAS)).length,
         corregir: vivos.filter(r => de(r) && porCorregir(r)).length,
         avance: [...conAvance].filter(k => k.startsWith(c + '|')).length,
         puntos: puntos.filter(p => p.comuna === c).length,
@@ -146,13 +147,13 @@ export default function PanelClient({ locale }: { locale: string }) {
     const orden = (a: PanelRegistro, b: PanelRegistro) => (b.guardado_en ?? b.fecha).localeCompare(a.guardado_en ?? a.fecha);
     return {
       hechos: enPeriodo.length,
-      novedades: enPeriodo.filter(esNovedad).length,
+      novedades: enPeriodo.filter(r => esNovedad(r, ETAPAS)).length,
       corregir: vivos.filter(porCorregir),
       conAvance: conAvance.size,
       totalPuntos: puntosSel.length,
       ultimo,
       porDia, maxDia, etapas, resumen,
-      listaNovedades: enPeriodo.filter(esNovedad).sort(orden).slice(0, 15),
+      listaNovedades: enPeriodo.filter(r => esNovedad(r, ETAPAS)).sort(orden).slice(0, 15),
       recientes: [...vivos].sort(orden).slice(0, 20),
     };
   }, [snapshot, puntos, comuna, periodo, today]); // eslint-disable-line react-hooks/exhaustive-deps
@@ -170,11 +171,11 @@ export default function PanelClient({ locale }: { locale: string }) {
           <nav className="flex items-center gap-1.5 text-sm text-slate-400" aria-label="Ruta">
             <Link href={`/${locale}/intranet`} className="hover:text-white">Intranet</Link>
             <span className="text-slate-600">/</span>
-            <Link href={proyecto} className="inline-flex items-center gap-1.5 hover:text-white"><ArrowLeft size={14} /> DPR Antofagasta</Link>
+            <Link href={proyecto} className="inline-flex items-center gap-1.5 hover:text-white"><ArrowLeft size={14} /> {nombre}</Link>
           </nav>
           <p className="text-xs font-bold tracking-[0.3em] uppercase mt-6 mb-2" style={{ color: '#F09422' }}>Panel ejecutivo</p>
           <h1 className="text-3xl sm:text-4xl font-extrabold">Parte diario de terreno</h1>
-          <p className="mt-2 text-slate-300">DPR Antofagasta · Antofagasta, Calama y Tocopilla</p>
+          <p className="mt-2 text-slate-300">{nombre} · {comunas.length > 1 ? `${comunas.slice(0, -1).join(', ')} y ${comunas[comunas.length - 1]}` : comunas.join('')}</p>
         </div>
       </div>
       <section className="max-w-6xl mx-auto px-4 sm:px-6 lg:px-8 py-10">{children}</section>
@@ -221,7 +222,7 @@ export default function PanelClient({ locale }: { locale: string }) {
       {/* Filters and freshness, one row above everything they control */}
       <div className="flex flex-wrap items-center gap-3 justify-between">
         <div className="flex flex-wrap gap-2" role="group" aria-label="Comuna">
-          {(['Todas', ...COMUNAS] as const).map(c => (
+          {['Todas', ...comunas].map(c => (
             <button key={c} onClick={() => setComuna(c)} aria-pressed={comuna === c} className={chip(comuna === c)} style={chipStyle(comuna === c)}>{c}</button>
           ))}
         </div>
@@ -263,7 +264,7 @@ export default function PanelClient({ locale }: { locale: string }) {
         <div className="flex flex-wrap items-center justify-between gap-3 mb-4">
           <h2 className="text-white font-semibold">Hechos por día{periodo === 'hoy' || periodo === 'todo' ? ' · últimos 14 días' : ''}</h2>
           <div className="flex items-center gap-4">
-            <Legend comunas={comunasSel} />
+            <Legend comunas={comunasSel} color={COLOR} />
             <button onClick={() => setTablaDias(v => !v)} className="text-xs text-slate-400 hover:text-white inline-flex items-center gap-1">
               {tablaDias ? <><BarChart3 size={13} /> Ver gráfico</> : <><Table2 size={13} /> Ver tabla</>}
             </button>
@@ -328,7 +329,7 @@ export default function PanelClient({ locale }: { locale: string }) {
             <p className="text-xs text-slate-500">Puntos que registran cada etapa, sobre {view.totalPuntos} puntos del catálogo</p>
           </div>
           <div className="flex items-center gap-4">
-            <Legend comunas={comunasSel} />
+            <Legend comunas={comunasSel} color={COLOR} />
             <button onClick={() => setTablaEtapas(v => !v)} className="text-xs text-slate-400 hover:text-white inline-flex items-center gap-1">
               {tablaEtapas ? <><BarChart3 size={13} /> Ver gráfico</> : <><Table2 size={13} /> Ver tabla</>}
             </button>

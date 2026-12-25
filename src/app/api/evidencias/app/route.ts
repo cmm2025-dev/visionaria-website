@@ -1,21 +1,10 @@
-import { readFileSync } from 'fs';
-import path from 'path';
-import { NextRequest, NextResponse } from 'next/server';
-import { accesoEvidencias } from '@/lib/evidenciasAuth';
+import { NextRequest } from 'next/server';
+import { paginaApp } from '@/lib/evidenciasRutas';
+import { PROYECTO_EVIDENCIAS_LEGADO } from '@/lib/projects';
 
 export const runtime = 'nodejs';
 
-const HTML_PATH = path.join(process.cwd(), 'src', 'evidencias-assets', 'index.html');
-
-/**
- * Serves the Evidencias de Terreno tool as a standalone HTML page, outside the normal [locale]
- * layout -- it has its own full-viewport sidebar/topbar chrome, so doubling it with the site's
- * Navbar/Footer would break the layout. Gated the same way as its /assets/* dependencies.
- */
-export async function GET(req: NextRequest) {
-  const acceso = await accesoEvidencias(req);
-  if (!acceso) return NextResponse.redirect(new URL('/es/intranet/proyectos/dpr-antofagasta', req.nextUrl.origin));
-
-  const html = readFileSync(HTML_PATH, 'utf8');
-  return new NextResponse(html, { headers: { 'Content-Type': 'text/html; charset=utf-8', 'Cache-Control': 'private, no-cache' } });
+/** DPR Antofagasta's Evidencias app, at the address its phones already have. Other projects: /api/evidencias/p/<slug>/app. */
+export function GET(req: NextRequest) {
+  return paginaApp(req, PROYECTO_EVIDENCIAS_LEGADO);
 }

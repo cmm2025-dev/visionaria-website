@@ -1,6 +1,6 @@
 # Arquitectura de control y seguimiento de proyectos
 
-Estado al 25-12-2026, rama `claude/repo-access-check-tlm2nq` (`5dd9558`), igual a `main`.
+Estado al 25-12-2026, rama `claude/repo-access-check-tlm2nq`, con el código ya separado por proyecto.
 
 Este documento describe lo construido para el proyecto **DPR Antofagasta** (licitación 1604-4-LR25, cámaras y
 pórticos en Antofagasta, Calama y Tocopilla) y qué hay que hacer para montar **otro proyecto, con su propio dominio y
@@ -166,28 +166,47 @@ Las columnas que pide la app salen del propio Excel del contrato, no se escriben
 
 ---
 
-## 5. Qué es genérico y qué está atado a DPR Antofagasta
+## 5. Separación por proyecto
 
-La arquitectura ya contempla varios proyectos (`PROJECTS`, mini-sitio por `slug`, Personas por proyecto), pero varias
-piezas todavía tienen DPR escrito en el código. Esto es lo que hay que parametrizar antes de sumar un segundo
-proyecto:
+El código ya no tiene a DPR escrito en las piezas compartidas. Todo lo
+propio de un proyecto está en su entrada de `PROJECTS` (`src/lib/projects.ts`):
 
-| Pieza | Situación hoy | Archivo |
-|---|---|---|
-| Proyecto de la app Evidencias | Constante `PROYECTO = 'dpr-antofagasta'` | `src/lib/evidenciasAuth.ts` |
-| Quién ve todo | Correo fijo y `'dpr-antofagasta'` | `src/app/api/evidencias/config/route.ts` |
-| Redirección sin acceso | A `/es/intranet/proyectos/dpr-antofagasta` | `src/app/api/evidencias/app/route.ts` |
-| Panel | Solo acepta el slug de DPR, comunas y enlace fijos, lee `catalogue.json` | `…/[slug]/panel/page.tsx`, `PanelClient.tsx`, `api/intranet/panel/route.ts`, `intranet/panel/page.tsx` |
-| Resumen del panel | **Un solo blob para todo**, sin proyecto en la ruta | `src/lib/panelStore.ts` |
-| Latidos | **Un solo prefijo**, sin proyecto | `src/lib/latidos.ts` |
-| Comunas | Antofagasta, Calama y Tocopilla repetidas | `dropboxServer.ts`, `core.mjs`, `fibra.mjs`, `PanelClient.tsx`, `projects.ts`, `personas.ts`, `tools/…/fibra.py` |
-| Actividades, ejecutores | Listas de la planilla DPR | `src/evidencias-assets/core.mjs` |
-| Catálogos y contratos | Datos de DPR | `catalogue.json`, `levantamiento.json`, `fibra_*.json` |
-| Dropbox y colas | Una sola app de Dropbox y una sola raíz por variable de entorno | `src/lib/dropboxServer.ts` |
-| Roles de Personas | Roles de fibra (`contratista_fo`, `inspector_fo`, `oficina`) y semilla de DPR | `src/lib/personas.ts` |
-| Raíz por defecto | `/2026-DPR-ANF_OPERACIONES` | `dropboxServer.ts`, `app.mjs` |
-| Dominio | `https://www.visionaria.cl` en el sitemap; login, sesión y app sin dominio propio | `src/app/sitemap.ts` |
-| Servicio de oficina | Una instancia = un proyecto (bien). Columnas B..H de la planilla y comunas de fibra fijas | `tools/parte-diario/…` |
+| Bloque | Qué define |
+|---|---|
+| `members`, `adminPersonas`, `comunas`, `modules` | Roles, administradores de Personas, comunas o zonas y módulos del mini-sitio. |
+| `evidencias` | Carpeta de datos (`src/evidencias-assets/<datos>/`: `catalogue.json`, `levantamiento.json`, `fibra_<Comuna>.json`), actividades y ejecutores del parte diario, si tiene levantamiento, comunas con fibra, raíz de Dropbox por defecto, quién ve todo, y los **nombres** de las variables de entorno con su raíz, alias, modo piloto, colas y, si quiere, su propia app de Dropbox. |
+| `panel` | El nombre de la variable con su token de ingreso. El token autentica al servicio de oficina, cifra el resumen y los latidos, y decide los nombres de los blobs. |
+
+Cómo queda cada pieza:
+
+- **App Evidencias**: DPR sigue en `/api/evidencias/*`. Cualquier otro proyecto vive en
+  `/api/evidencias/p/<slug>/*`, con el mismo código. El servidor arma para cada uno la página, el manifiesto, el
+  service worker y `proyecto.mjs` (comunas, actividades, pantallas). En el teléfono, cada proyecto guarda en su
+  propia base local, caché y service worker (sufijo `-<slug>`), así que un teléfono puede trabajar para dos proyectos
+  sin mezclarlos. Un proyecto responde solo en su propia dirección (`/p/dpr-antofagasta/…` da 404) y una persona solo
+  entra a los proyectos donde tiene rol.
+- **Panel**: `/intranet/proyectos/<slug>/panel` existe para todo proyecto con bloque `panel`, y lee
+  `/api/intranet/panel?p=<slug>`. El ingreso (`/api/intranet/panel/ingest`) reconoce el proyecto por su token, así que
+  el servicio de un proyecto no puede leer ni escribir el panel de otro.
+- **Latidos**: por proyecto, dentro de la carpeta de su panel.
+- **Dropbox**: raíz, colas, piloto y alias por proyecto. Puede compartir la app de Dropbox de la empresa o usar la suya.
+- **Servicio de oficina**: ya era una instancia por proyecto. Las comunas de fibra salen ahora de `proyecto.json`
+  (`"fibra": {"comunas": [...]}`); sin esa clave se usan las de DPR.
+
+**Compatibilidad con DPR (comprobado en local antes de publicar):** la página que recibe un teléfono de DPR es igual a
+la anterior salvo las rutas de sus archivos, que pasan a ser relativas. Las comunas, actividades y ejecutores son
+idénticos. El service worker guarda los mismos archivos más `proyecto.mjs`. Los nombres de la base local, de la caché
+y de las claves del teléfono no cambian, así que nada de lo guardado se pierde. El resumen del panel y los latidos
+quedan en los mismos blobs, con la misma clave.
+
+Lo que sigue siendo propio de DPR, a propósito:
+
+- Los roles de Personas del proyecto (`contratista_fo`, `inspector_fo`, `oficina`) y la semilla del registro
+  (`src/lib/personas.ts`) son los de la fibra de DPR. Un proyecto con otros roles externos necesita agregarlos.
+- `levantamiento.mjs`, `fibra.mjs` y `fibra-reglas.mjs` implementan los formularios de DPR. Otro proyecto puede usarlos
+  si sus planillas tienen la misma forma, o apagarlos (`levantamiento: false`, `fibraComunas: []`).
+- Las columnas B..H que escribe el servicio en la hoja «Parte diario» son las de la planilla de terreno de DPR.
+- El sitemap y el dominio siguen siendo `www.visionaria.cl`: el ruteo por dominio es el paso siguiente.
 
 ---
 
@@ -200,7 +219,7 @@ proyecto:
 | Dominio | Se agrega a este proyecto de Vercel y el sitio decide por dominio qué proyecto muestra | Proyecto de Vercel nuevo con su dominio |
 | Datos | Separados por proyecto: Dropbox, Blob, claves y servicio de oficina propios | Totalmente separados |
 | Mejoras | Una mejora de la app o del panel llega a todos los proyectos | Hay que portar cada mejora a mano |
-| Trabajo inicial | Parametrizar lo de la sección 5 | Copiar y reemplazar DPR por el nuevo |
+| Trabajo inicial | La separación por proyecto ya está hecha (sección 5): falta la entrada del proyecto, sus datos y el dominio | Copiar y reemplazar DPR por el nuevo |
 | Riesgo | Un error de configuración podría mezclar proyectos: requiere pruebas de aislamiento | Bajo acoplamiento, pero las dos copias divergen |
 
 La opción A es la que aprovecha la arquitectura de control y seguimiento. La B solo conviene si el nuevo proyecto
@@ -208,51 +227,68 @@ será de otra empresa o necesita otro ciclo de publicación.
 
 ### 6.2 Pasos con la opción A
 
-**1. Parametrizar el código (una sola vez)**
+**1. Definir el proyecto en el código**
 
-- Mover a cada entrada de `PROJECTS` lo que hoy está fijo: comunas o zonas, actividades y ejecutores, catálogo,
-  contratos de levantamiento, quién ve todo, roles de Personas y, por proyecto, los nombres de las variables de
-  Dropbox, colas, piloto y token del panel.
-- Que la app Evidencias reciba el proyecto (`/api/evidencias/app?p=<slug>`, o según el dominio) y cargue sus
-  catálogos desde `assets/<slug>/…`. El service worker y la base local (IndexedDB) deben llevar el slug en el
-  nombre, para que un teléfono con dos proyectos no los mezcle.
-- Panel y latidos por proyecto: `intranet/proyectos/<slug>/panel/…` en Blob, cada uno con su propio
-  `PANEL_INGEST_TOKEN`, e `/api/intranet/panel/ingest` que identifique el proyecto por el token.
-- Quitar las constantes de la sección 5 y las comunas repetidas.
+Agregar una entrada a `PROJECTS` en `src/lib/projects.ts`, sin `legado` (eso es solo de DPR). Ejemplo para un proyecto
+de código `ABC`:
 
-**2. Dominio propio**
+```ts
+{
+  slug: 'abc', code: 'ABC', name: 'Proyecto ABC', summary: '…', details: ['…'], status: 'En ejecución',
+  members: { tecnico: ['PROYECTO_ABC_TERRENO'], gestion: ['PROYECTO_ABC_GESTION'] },
+  adminPersonas: ['…@visionaria.cl'],
+  comunas: ['Zona 1', 'Zona 2'],
+  modules: [
+    { id: 'evidencias', title: 'Evidencias de terreno', description: '…', href: '/api/evidencias/p/abc/app', standalone: true, roles: ['tecnico', 'gestion'] },
+    { id: 'panel', title: 'Panel ejecutivo · Parte diario', description: '…', href: '/intranet/proyectos/abc/panel', roles: ['gestion'] },
+  ],
+  evidencias: {
+    datos: 'proyectos/abc',                       // src/evidencias-assets/proyectos/abc/catalogue.json, …
+    actividades: [['Instalación', 'instalacion', 'Etapa'], ['Otro', 'otro', 'Novedad']],   // = hoja «Listas» de su planilla
+    ejecutores: ['Equipo propio', 'Contratista'],
+    levantamiento: false, fibraComunas: [],
+    raizPorDefecto: '/2027-ABC_OPERACIONES', verTodo: [],
+    env: { raiz: 'PROYECTO_ABC_DROPBOX_ROOT', alias: 'PROYECTO_ABC_DROPBOX_ALIAS', piloto: 'PROYECTO_ABC_PILOTO',
+           colaParte: 'PROYECTO_ABC_COLA_PARTE', colaLevantamiento: 'PROYECTO_ABC_COLA_LEVANTAMIENTO', verTodo: 'PROYECTO_ABC_VER_TODO' },
+  },
+  panel: { tokenEnv: 'PROYECTO_ABC_PANEL_TOKEN' },
+}
+```
+
+Y crear `src/evidencias-assets/proyectos/abc/catalogue.json` (y `levantamiento.json` o `fibra_<Comuna>.json` si los
+usa).
+
+**2. Variables en Vercel**
+
+Las que nombra el bloque: roles, raíz y colas de Dropbox, piloto, y `PROYECTO_ABC_PANEL_TOKEN` (32 caracteres o más,
+distinto del de DPR). Si el cliente exige su propio Dropbox, agregar `env.dropbox` con los nombres de sus tres
+credenciales.
+
+**3. Datos propios**
+
+- **Dropbox**: una carpeta raíz propia y, si hace falta separación total, una app de Dropbox propia.
+- **Servidor de oficina**: otra instancia del servicio en otra carpeta (`/opt/<proyecto>/tools/parte-diario`), con
+  otro nombre de proyecto de Docker Compose (por lo tanto su propia base y volumen) y su propio `.env`
+  (`PARTE_PANEL_TOKEN` = el token del proyecto), `comunas.json` y `proyecto.json` (licitación, nombre, correos,
+  planillas, `fibra.comunas`).
+- **Vercel Blob**: cada proyecto ya escribe bajo `intranet/proyectos/<slug>/`, cifrado con su propio token. Un
+  almacén aparte solo hace falta si el cliente lo pide.
+
+**4. Contrato de datos del nuevo proyecto**
+
+- Conseguir las planillas oficiales y generar los JSON con `contrato_levantamiento.py` / `contrato_fibra.py`, o
+  escribir un generador nuevo si las planillas tienen otra estructura.
+- Armar el catálogo de puntos.
+- Si el parte diario usa otras columnas que B..H, adaptar `parte/planilla.py` y `parte/generar.py`.
+
+**5. Dominio propio (pendiente de programar)**
 
 - Agregar el dominio en Vercel (Settings → Domains) al mismo proyecto.
 - En `src/middleware.ts`, si el dominio es el del proyecto nuevo, llevar a su mini-sitio
   (`/intranet/proyectos/<slug>`) o a una portada propia, y no mostrar el sitio de Visionaria.
-- Login: la cookie de sesión vale para el dominio desde el que se inició sesión. Hay que confirmar que el enlace
-  mágico vuelva al mismo dominio (hoy usa `req.nextUrl.origin`, así que funciona) y decidir si el remitente y el
-  texto del correo cambian según el dominio.
-- Si el cliente debe ver su propia marca: logo, colores y textos por proyecto.
-
-**3. Datos propios**
-
-- **Dropbox**: una carpeta raíz propia y, si el cliente exige separación total, una app de Dropbox propia con sus
-  credenciales.
-- **Vercel Blob**: un almacén propio, o al menos todo bajo `intranet/proyectos/<slug>/` con su propia clave de
-  cifrado.
-- **Servidor de oficina**: otra instancia del servicio en otra carpeta
-  (`/opt/<proyecto>/tools/parte-diario`), con su propio nombre de proyecto de Docker Compose, por lo tanto su propia
-  base PostgreSQL y su propio volumen, y su propio `.env`, `comunas.json` y `proyecto.json`.
-- **Correos**: licitación, nombre, dominios internos y destinatarios propios en `proyecto.json`.
-
-**4. Contrato de datos del nuevo proyecto**
-
-- Conseguir las planillas oficiales (planilla de terreno, formularios de levantamiento) y generar los JSON con
-  `contrato_levantamiento.py` / `contrato_fibra.py`. Si las planillas tienen otra estructura, adaptar o escribir un
-  generador nuevo.
-- Armar el catálogo de puntos.
-- Si el parte diario usa otras columnas que B..H, adaptar `parte/planilla.py` y `parte/generar.py`.
-
-**5. Personas y accesos**
-
-- Crear las variables `PROYECTO_<CODIGO>_TERRENO` y `PROYECTO_<CODIGO>_GESTION` en Vercel.
-- Definir quién administra Personas del proyecto y cargar a los externos con fecha de término.
+- La cookie de sesión queda en el dominio desde el que se inició sesión, y el enlace mágico vuelve al mismo dominio
+  (usa `req.nextUrl.origin`). Falta decidir el remitente y el texto del correo por dominio, y la marca (logo,
+  colores) si el cliente debe ver la suya.
 
 **6. Piloto y salida**
 
@@ -278,7 +314,6 @@ será de otra empresa o necesita otro ciclo de publicación.
 - **Subida de externos**: el código dice que un externo de «Calidad de fibra» sube por «enlaces de un solo uso que
   emite el servidor», pero esa ruta no existe todavía. Hoy `api/evidencias/dropbox-token` solo responde a terreno y
   gestión, así que un externo puede llenar fichas en el teléfono pero no enviarlas.
-- **Panel y latidos sin proyecto**: hoy son globales. Con un segundo proyecto se mezclarían (sección 5).
 - **Usuario invitado de solo lectura**: se planteó y quedó en pausa. Se haría negando el token de Dropbox en el
   servidor y desactivando las acciones en la app.
 - **Forma de publicar**: los últimos cambios llegaron a `main` por pull request (#38 a #40). Conviene fijar un solo
@@ -294,12 +329,14 @@ será de otra empresa o necesita otro ciclo de publicación.
 src/
   app/[locale]/intranet/           Intranet: portada, admin, panel, proyectos/[slug]/{page,panel,personas}
   app/api/intranet/                auth, status, content, panel (+ingest), proyectos/[slug]/personas
-  app/api/evidencias/              app, assets/[file], config, dropbox-token, latido, levantamiento
+  app/api/evidencias/              app, assets/[file], config, dropbox-token, latido, levantamiento (DPR)
+  app/api/evidencias/p/[slug]/     lo mismo para cada otro proyecto
   lib/                             session, projects, personas, panelStore, latidos, dropboxServer,
-                                   evidenciasAuth, intranetContent
+                                   evidenciasAuth, evidenciasRutas (servidor de la app), intranetContent
   evidencias-assets/               PWA: index.html, sw.js, app/core/media/storage/dropbox-client.mjs,
                                    levantamiento.mjs, fibra.mjs, fibra-reglas.mjs, catalogue.json,
-                                   levantamiento.json, fibra_<Comuna>.json
+                                   levantamiento.json, fibra_<Comuna>.json (DPR);
+                                   proyectos/<slug>/ con los datos de cada otro proyecto
   middleware.ts                    idioma (next-intl); aquí iría el ruteo por dominio
 tools/parte-diario/
   parte/                           cli, db, dropbox, ingestar, generar, planilla, office (LibreOffice),

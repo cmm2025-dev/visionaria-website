@@ -1,7 +1,9 @@
-const CACHE='visionaria-evidence-v22';
-const FILES=['/api/evidencias/app','/api/evidencias/assets/styles.css','/api/evidencias/assets/app.mjs','/api/evidencias/assets/core.mjs','/api/evidencias/assets/storage.mjs','/api/evidencias/assets/dropbox-client.mjs','/api/evidencias/assets/catalogue.json','/api/evidencias/assets/levantamiento.json','/api/evidencias/assets/levantamiento.mjs','/api/evidencias/assets/fibra.mjs','/api/evidencias/assets/fibra-reglas.mjs','/api/evidencias/assets/fibra_Antofagasta.json','/api/evidencias/assets/fibra_Calama.json','/api/evidencias/assets/fibra_Tocopilla.json','/api/evidencias/assets/media.mjs','/api/evidencias/assets/icon.svg','/api/evidencias/assets/manifest.webmanifest'];
+// Served by the server with the project filled in (src/lib/evidenciasRutas.ts): its cache suffix (empty for DPR) and
+// every file of its app. Caches are shared by the whole site, so each project only ever deletes its own old caches.
+const SUFIJO=/*SUFIJO*/'',PREFIJO='visionaria-evidence'+SUFIJO+'-v',CACHE=PREFIJO+'23';
+const FILES=/*ARCHIVOS*/[];
 self.addEventListener('install',event=>{event.waitUntil(caches.open(CACHE).then(cache=>cache.addAll(FILES)).then(()=>self.skipWaiting()));});
-self.addEventListener('activate',event=>{event.waitUntil(caches.keys().then(keys=>Promise.all(keys.filter(k=>k!==CACHE).map(k=>caches.delete(k)))).then(()=>self.clients.claim()));});
+self.addEventListener('activate',event=>{event.waitUntil(caches.keys().then(keys=>Promise.all(keys.filter(k=>k!==CACHE&&k.startsWith(PREFIJO)&&/^\d+$/.test(k.slice(PREFIJO.length))).map(k=>caches.delete(k)))).then(()=>self.clients.claim()));});
 self.addEventListener('fetch',event=>{const url=new URL(event.request.url);if(event.request.method!=='GET'||url.origin!==self.location.origin||url.search||!FILES.includes(url.pathname))return;event.respondWith(fetch(event.request).then(response=>{if(response.ok&&response.type==='basic'){const copy=response.clone();caches.open(CACHE).then(c=>c.put(event.request,copy));}return response;}).catch(()=>caches.match(event.request).then(cached=>cached??Response.error())));});
 // «Preparar para trabajar sin señal»: stores every app file now, and answers when it is done.
 self.addEventListener('message',event=>{if(event.data?.tipo!=='preparar')return;const port=event.ports[0];event.waitUntil(caches.open(CACHE).then(cache=>cache.addAll(FILES)).then(()=>port?.postMessage({ok:true,n:FILES.length}),error=>port?.postMessage({ok:false,error:String(error)})));});

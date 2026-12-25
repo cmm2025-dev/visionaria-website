@@ -10,7 +10,9 @@ el mismo código para postes distintos (registros con distinto «registroId»), 
 libre al llegar, se le avisa a la oficina y el resultado del envío lo dice.
 
 Configuración, en proyecto.json:
-    "fibra": {"planillas": {"Antofagasta": "/…/2026-11-06_Tendido_FO_Antofagasta.xlsx", "Calama": "…", "Tocopilla": "…"}}
+    "fibra": {"comunas": ["Antofagasta", "Calama", "Tocopilla"],
+              "planillas": {"Antofagasta": "/…/2026-11-06_Tendido_FO_Antofagasta.xlsx", "Calama": "…", "Tocopilla": "…"}}
+Sin «comunas» se usan las de DPR Antofagasta. Cada comuna necesita su contrato parte/fibra_<Comuna>.json.
 La cola es «Fibra/<Comuna>» dentro de la cola del levantamiento. Una comuna sin planilla recibe los envíos en la base,
 pero no escribe nada."""
 import datetime
@@ -29,7 +31,9 @@ from .planilla import FECHA_BASE, sin_proteccion
 log = logging.getLogger('parte.fibra')
 VERSION = 1
 AQUI = os.path.dirname(os.path.abspath(__file__))
-COMUNAS = ['Antofagasta', 'Calama', 'Tocopilla']
+# Las comunas con levantamiento de fibra salen de proyecto.json («fibra.comunas»); sin esa clave, las de DPR Antofagasta,
+# el proyecto para el que se escribió, así su servidor sigue igual.
+COMUNAS_DPR = ['Antofagasta', 'Calama', 'Tocopilla']
 HOJAS_LEVANTAMIENTO = ['Ruta', 'Apoyos']
 CONTRATOS = {}
 
@@ -48,7 +52,13 @@ def contrato(comuna):
 def config():
     p = correo.proyecto() or {}
     base = config_levantamiento()['cola'].rstrip('/')
-    return {'cola': base + '/Fibra' if base else '', 'planillas': dict((p.get('fibra') or {}).get('planillas') or {})}
+    f = p.get('fibra') or {}
+    return {'cola': base + '/Fibra' if base else '', 'planillas': dict(f.get('planillas') or {}),
+            'comunas': list(f['comunas']) if isinstance(f.get('comunas'), list) else COMUNAS_DPR}
+
+
+def comunas():
+    return config()['comunas']
 
 
 def configurado():
@@ -118,7 +128,7 @@ def validar(r, comuna):
 
 def ingestar(dbx, conn):
     base = config()['cola']
-    for comuna in COMUNAS:
+    for comuna in comunas():
         cola = '%s/%s' % (base, comuna)
         try:
             archivos = [e for e in dbx.listar(cola) if e['.tag'] == 'file' and e['name'].lower().endswith('.json')]
@@ -387,7 +397,7 @@ def pasada(dbx, office, conn, trabajo, reposo_min=10, forzar=()):
     if not configurado():
         return
     ingestar(dbx, conn)
-    for comuna in COMUNAS:
+    for comuna in comunas():
         if comuna in config()['planillas'] and (forzar or pendiente(conn, comuna)):
             try:
                 generar(dbx, office, conn, comuna, trabajo, reposo_min, forzar)

@@ -1,10 +1,12 @@
 import { put, get, list } from '@vercel/blob';
-import { sealJson, openJson, panelName } from '@/lib/panelStore';
+import { sealJson, openJson, panelName, panelFolder } from '@/lib/panelStore';
+import type { Project } from '@/lib/projects';
 
 /**
  * Each phone's heartbeat: how many records it still holds and since when. The Evidencias app sends it when it opens,
  * comes back and every few minutes; the executive panel lists them so the office sees a phone that keeps records
- * unsent. Only counts and dates, never the records. Encrypted like the panel summary, one blob per person and phone.
+ * unsent. Only counts and dates, never the records. Encrypted like the panel summary, one blob per person and phone,
+ * in the project's own panel folder.
  */
 
 export interface Latido {
@@ -18,7 +20,7 @@ export interface Latido {
   visto: string;
 }
 
-const PREFIJO = 'intranet/panel/latidos/';
+const prefijo = (project: Project) => `${panelFolder(project)}latidos/`;
 /** A phone not heard from in this long is dropped from the list (its blob stays). */
 const VIGENCIA_MS = 30 * 24 * 60 * 60 * 1000;
 
@@ -40,8 +42,8 @@ export function leerLatido(email: string, body: unknown): Latido | null {
   };
 }
 
-export async function guardarLatido(latido: Latido): Promise<void> {
-  await put(`${PREFIJO}${panelName(`latido:${latido.email}|${latido.dispositivo}`)}.bin`, sealJson(latido), {
+export async function guardarLatido(project: Project, latido: Latido): Promise<void> {
+  await put(`${prefijo(project)}${panelName(project, `latido:${latido.email}|${latido.dispositivo}`)}.bin`, sealJson(project, latido), {
     access: 'private',
     contentType: 'application/octet-stream',
     allowOverwrite: true,
@@ -50,12 +52,12 @@ export async function guardarLatido(latido: Latido): Promise<void> {
 }
 
 /** Heard from in the last 30 days, the ones with the oldest pending record first. */
-export async function listarLatidos(): Promise<Latido[]> {
+export async function listarLatidos(project: Project): Promise<Latido[]> {
   const desde = Date.now() - VIGENCIA_MS;
   const blobs = [];
   let cursor: string | undefined;
   do {
-    const page = await list({ prefix: PREFIJO, cursor });
+    const page = await list({ prefix: prefijo(project), cursor });
     blobs.push(...page.blobs.filter(b => new Date(b.uploadedAt).getTime() >= desde));
     cursor = page.hasMore ? page.cursor : undefined;
   } while (cursor);
@@ -63,7 +65,7 @@ export async function listarLatidos(): Promise<Latido[]> {
     const res = await get(b.pathname, { access: 'private', useCache: false }).catch(() => null);
     if (res?.statusCode !== 200) return null;
     try {
-      return openJson<Latido>(Buffer.from(await new Response(res.stream).arrayBuffer()));
+      return openJson<Latido>(project, Buffer.from(await new Response(res.stream).arrayBuffer()));
     } catch {
       return null;
     }
