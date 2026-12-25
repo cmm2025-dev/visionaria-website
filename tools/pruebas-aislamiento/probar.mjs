@@ -159,6 +159,19 @@ async function http() {
   ver('fuera de la carpeta piloto en modo piloto, no', (await subida(U.tcar, registroHecho.replace('/_PILOTO', ''))).status === 403);
   ver('una ruta con más niveles, no', (await subida(U.tcar, `${RAIZ_CAR}/Nucleo/Hechos/_PILOTO/2027-03/${HECHO_ID}/otra/x.jpg`)).status === 403);
 
+  console.log('Personal habilitado y asistencia (E3)');
+  const cfgPx = (await pedir(U.externo, '/api/evidencias/p/costa-arauco/config')).json ?? {};
+  ver('el externo recibe la cola de asistencia con su empresa', cfgPx.asistenciaQueue === `${RAIZ_CAR}/Nucleo/Colas/Asistencia` && cfgPx.empresa === 'Dictek', JSON.stringify(cfgPx));
+  ver('terreno CAR también, sin empresa fija', cfgH.asistenciaQueue === `${RAIZ_CAR}/Nucleo/Colas/Asistencia` && cfgH.empresa === null);
+  ver('el externo pide su lista (sin Dropbox aquí: vacía)', (await pedir(U.externo, '/api/evidencias/p/costa-arauco/personal')).status === 200);
+  ver('DPR no tiene lista de habilitados', (await pedir(U.tdpr, '/api/evidencias/personal')).status === 404);
+  ver('sin sesión no hay lista', (await pedir(null, '/api/evidencias/p/costa-arauco/personal')).status === 401);
+  const asistencia = (zona, empresa) => `${RAIZ_CAR}/Nucleo/Colas/Asistencia/_PILOTO/${zona}/${empresa}/0123abcd-0000-4000-8000-000000000009.json`;
+  ver('el externo registra la asistencia de su empresa en su zona', pasaAutorizacion((await subida(U.externo, asistencia('CPD', 'Dictek'))).status));
+  ver('no la de otra empresa', (await subida(U.externo, asistencia('CPD', 'Santander-Import'))).status === 403);
+  ver('ni en otra zona', (await subida(U.externo, asistencia('R160', 'Dictek'))).status === 403);
+  ver('terreno CAR registra la de cualquier empresa', pasaAutorizacion((await subida(U.tcar, asistencia('R160', 'Santander-Import'))).status));
+
   console.log('Raíz por identificador (CAR)');
   const cfgT = (await pedir(U.tcar, '/api/evidencias/p/costa-arauco/config')).json ?? {};
   ver('la raíz es la etiqueta /CAR', cfgT.root === RAIZ_CAR, cfgT.root);
@@ -353,6 +366,7 @@ async function navegador() {
   await abrir(U.externo, '/api/evidencias/p/costa-arauco/app');
   ver('el externo solo ve su frente', JSON.stringify((await leer()).zonas) === '["CPD"]');
   ver('el externo no ve «Hechos e instrucciones»', !(await page.isVisible('nav [data-view="hechos"]')));
+  ver('el externo ve «Personal»', await page.isVisible('nav [data-view="personal"]'));
   await page.selectOption('#point', 'CPD-CHI');
   await page.selectOption('#activity', 'Montaje');
   await page.selectOption('#executor', 'Dictek');
@@ -434,6 +448,40 @@ async function hojaTomas() {
   await page.selectOption('#executor', 'Dictek');
   await agregar('E02-2', 2);
   ver('«Una por lector» admite varias capturas', (await page.$$('[data-proto-remove^="E02-2|"]')).length === 2);
+  await browser.close();
+}
+
+// The «Personal» screen with a sample list (as the office service publishes it): a blocked person cannot be chosen.
+async function pantallaPersonal() {
+  console.log('Pantalla «Personal» (E3)');
+  const ejecutable = process.env.CHROMIUM_PATH ?? (existsSync('/opt/pw-browsers/chromium') ? '/opt/pw-browsers/chromium' : undefined);
+  const browser = await chromium.launch(ejecutable ? { executablePath: ejecutable } : {});
+  const ctx = await browser.newContext({ serviceWorkers: 'block' });
+  const t = (id, nombre, estado, extra = {}) => ({ id, nombre, empresa: 'Dictek', cargo: 'Liniero', zonas: ['CPD'], tareas: ['Trabajo en altura'], vigente_hasta: '2027-06-30', estado, motivo: null, ...extra });
+  await ctx.route('**/api/evidencias/p/costa-arauco/personal', route => route.fulfill({ json: { lista: {
+    trabajadores: [t('D-1', 'Ana Prueba', 'Habilitado'), t('D-2', 'Beto Prueba', 'Bloqueado'), t('D-3', 'Carla Prueba', 'Por vencer', { vigente_hasta: '2027-01-10' })],
+    vehiculos: [{ patente: 'ABCD12', tipo: 'Camión pluma', empresa: 'Dictek', zonas: ['CPD'], vigente_hasta: '2027-05-01', estado: 'Habilitado', motivo: null }],
+    empresas: ['Dictek'], calculado: '2027-01-05', origen: { publicada: '2027-01-04' } } } }));
+  const page = await ctx.newPage();
+  const errores = [];
+  page.on('pageerror', e => errores.push(e.message));
+  await ctx.addCookies([{ name: 'visionaria_intranet_session', value: cookie(U.externo), domain: 'localhost', path: '/' }]);
+  await page.goto(BASE + '/api/evidencias/p/costa-arauco/app', { waitUntil: 'networkidle' });
+  await page.waitForTimeout(1500);
+  await page.click('nav [data-view="personal"]');
+  await page.waitForTimeout(800);
+  ver('el externo tiene fija su empresa', JSON.stringify(await page.$$eval('#pa-empresa option', o => o.map(x => x.value))) === '["Dictek"]');
+  ver('un bloqueado no se puede elegir', await page.isDisabled('#pa-trabajadores input[value="D-2"]') && !(await page.isDisabled('#pa-trabajadores input[value="D-1"]')));
+  ver('se muestra «No habilitado», sin motivo para el externo', (await page.textContent('#pa-trabajadores')).includes('No habilitado') && !(await page.textContent('#pa-trabajadores')).includes('('));
+  ver('quien está por vencer muestra su fecha', (await page.textContent('#pa-trabajadores')).includes('vence el 10-01-2027'));
+  await page.check('#pa-trabajadores input[value="D-1"]');
+  await page.click('#pa-guardar');
+  await page.waitForTimeout(1500);
+  const guardadas = await page.evaluate(() => JSON.parse(localStorage.getItem('visionaria-asistencia-v1-costa-arauco') || '[]'));
+  ver('la asistencia queda en el teléfono con la ruta de su empresa', guardadas[0]?.trabajadores?.join() === 'D-1' && /\/Asistencia\/_PILOTO\/CPD\/Dictek\/[^/]+\.json$/.test(guardadas[0]?.ruta ?? ''), JSON.stringify(guardadas[0]));
+  await page.click('.personal-tabs label:nth-child(3)');
+  ver('la ficha de vehículos', (await page.textContent('#personal-vehiculos')).includes('ABCD12'));
+  ver('sin errores de JavaScript', errores.length === 0, errores.join(' | '));
   await browser.close();
 }
 
@@ -569,7 +617,7 @@ async function conSitio(entorno, pruebas) {
   }
 }
 try {
-  await conSitio(env, async () => { await http(); await navegador(); await hojaTomas(); await paginaComunicaciones(); });
+  await conSitio(env, async () => { await http(); await navegador(); await hojaTomas(); await pantallaPersonal(); await paginaComunicaciones(); });
   const sinIdEnv = { ...env };
   delete sinIdEnv.PROYECTO_CAR_DROPBOX_ID;
   await conSitio(sinIdEnv, sinId);

@@ -53,6 +53,16 @@ def resumen(conn):
         libro = None
     if libro is not None:
         out['libro'] = libro
+    # Personal habilitado (E3): solo cuentas por empresa y por frente, y el último cruce del F-30-1.
+    from . import personal
+    try:
+        p = personal.resumen_panel(conn)
+    except Exception:
+        conn.rollback()
+        log.exception('No se pudo armar el resumen del personal; el resto se envía igual.')
+        p = None
+    if p is not None:
+        out['personal'] = p
     return out
 
 

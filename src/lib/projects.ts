@@ -138,6 +138,11 @@ export interface EvidenciasConfig {
    */
   hechos?: { cola: string; carpeta: string; tipos: string[] };
   /**
+   * Personal habilitado (Costa Arauco, ES-002 §4): the list the office service publishes (relative to the root, by id)
+   * and the queue for attendance in the field. External accounts see only their company, without the blocking reason.
+   */
+  personal?: { estado: string; colaAsistencia: string };
+  /**
    * No phone ever holds a Dropbox credential: every upload, staff included, goes through a one-file link the server
    * issues after checking the role, company and zone (Costa Arauco, CAR-01-ES-003 rule 13). The token route refuses.
    */
@@ -323,6 +328,8 @@ export const PROJECTS: Project[] = [
       // account cannot reach them either; this is the second lock.
       rutasProhibidas: ['/Proyectos/2026-Sala_CostaArauco', '/Proyectos/2026-CAR_OPERACIONES'],
       soloEnlaces: true,
+      // The same files as «personal» in the service's proyecto.json.
+      personal: { estado: 'Nucleo/Estado/habilitados.json', colaAsistencia: 'Nucleo/Colas/Asistencia' },
       // The same queue and types as «hechos» in the service's proyecto.json.
       hechos: {
         cola: 'Nucleo/Colas/Hechos',

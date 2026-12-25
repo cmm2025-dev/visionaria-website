@@ -323,15 +323,17 @@ def config():
             'listas': e.get('listas') or {}, 'frentes': dict(e.get('frentes') or {})}
 
 
-def vigente(dbx, carpeta, prefijo):
-    """El único archivo vigente de la carpeta con ese prefijo (sin mirar «Reemplazadas»)."""
+def vigente(dbx, carpeta, prefijo, contiene=None):
+    """El único archivo vigente de la carpeta con ese prefijo (sin mirar «Reemplazadas»). contiene: además, un texto que
+    debe estar en el nombre (cuando el código de tipo del prefijo todavía no está fijado)."""
     try:
         entradas = dbx.listar(carpeta)
     except DropboxError as e:
         if e.es('not_found'):
             raise EntradaError('No existe la carpeta %s.' % carpeta)
         raise
-    archivos = [x for x in entradas if x['.tag'] == 'file' and x['name'].startswith(prefijo) and x['name'].lower().endswith('.xlsx')]
+    archivos = [x for x in entradas if x['.tag'] == 'file' and x['name'].startswith(prefijo) and x['name'].lower().endswith('.xlsx')
+                and (not contiene or contiene in x['name'])]
     if not archivos:
         raise EntradaError('No hay un archivo «%s…xlsx» en %s.' % (prefijo, carpeta))
     if len(archivos) > 1:

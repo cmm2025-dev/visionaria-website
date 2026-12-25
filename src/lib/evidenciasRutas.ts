@@ -12,6 +12,7 @@ import type { AccesoEvidencias } from '@/lib/evidenciasAuth';
 import { getPanelSnapshot } from '@/lib/panelStore';
 import { guardarLatido, leerLatido } from '@/lib/latidos';
 import { estadoEvidencias } from '@/lib/estadoNucleo';
+import { empresaCarpeta, listaHabilitados, listaPara } from '@/lib/personalHabilitado';
 
 /**
  * The Evidencias app's server side, shared by every project. DPR's routes at /api/evidencias/* and each project's at
@@ -34,6 +35,7 @@ const CODIGO: Record<string, string> = {
   'fibra.mjs': JS,
   'fibra-reglas.mjs': JS,
   'hechos.mjs': JS,
+  'personal.mjs': JS,
   'styles.css': 'text/css; charset=utf-8',
   'icon.svg': 'image/svg+xml',
 };
@@ -114,6 +116,7 @@ async function proyectoModulo(project: ConEvidencias): Promise<string> {
     raizPorDefecto: e.raizPorDefecto,
     etiquetaZona: e.etiquetaZona,
     hechos: e.hechos ? { tipos: e.hechos.tipos } : null,
+    personal: !!e.personal,
     capturaPorEtapas: c.capturaPorEtapas,
     // Paths are stored relative to the root's label, never as Dropbox names them (see EvidenciasConfig.env.raizId).
     raizPorId: !!e.env.raizId,
@@ -251,6 +254,11 @@ export async function configApp(req: NextRequest, slug: string) {
     alias: completo && !project.evidencias.soloEnlaces ? evidenciasAlias(project) : [],
     verPorUbicar: todo,
     // Hechos e instrucciones: field staff and management of the project, never an external account (ES-003 §4).
+    // Attendance in the field: field staff, management and external supervisors (only their company and zones).
+    ...(raiz && project.evidencias.personal && (completo || externo) ? {
+      asistenciaQueue: `${raiz}/${project.evidencias.personal.colaAsistencia.replace(/^\/+|\/+$/g, '')}`,
+      empresa: externo ? persona?.empresa ?? null : null,
+    } : {}),
     ...(raiz && puedeHechos(project, acceso) ? {
       hechosQueue: `${raiz}/${project.evidencias.hechos!.cola.replace(/^\/+|\/+$/g, '')}`,
       hechosFolder: `${raiz}/${project.evidencias.hechos!.carpeta.replace(/^\/+|\/+$/g, '')}`,
@@ -352,6 +360,21 @@ async function motivoRutaSubida(project: ConEvidencias, acceso: AccesoEvidencias
   // The same catalogue and stages the app is offered (published in the Núcleo, or the bundled copy).
   const { catalogo, capturaPorEtapas: etapas } = await datosCaptura(project);
   const minus = ruta.toLowerCase();
+  const personal = project.evidencias.personal;
+  if (raiz && personal) {
+    // Attendance: <cola>/[_PILOTO/]<zona>/<empresa>/<registro>.json; an external account only for its own company.
+    const prefijo = `${raiz}/${personal.colaAsistencia.replace(/^\/+|\/+$/g, '')}/`;
+    if (minus.startsWith(prefijo.toLowerCase())) {
+      const partes = ruta.slice(prefijo.length).split('/');
+      if ((partes[0] === PILOTO_COLA) !== piloto) return piloto ? 'En modo piloto, la asistencia va a _PILOTO.' : 'La carpeta piloto no está activa.';
+      if (piloto) partes.shift();
+      if (partes.length !== 3 || !ARCHIVO_REGISTRO.test(partes[2])) return 'La ruta de la asistencia no es válida.';
+      if (!zonas.includes(partes[0])) return 'Solo puedes registrar asistencia en tus zonas.';
+      if (acceso.externo && partes[1] !== empresaCarpeta(acceso.persona?.empresa ?? '')) return 'Solo puedes registrar la asistencia de tu empresa.';
+      if (!/^[A-Za-z0-9-]{1,60}$/.test(partes[1])) return 'La empresa no es válida.';
+      return null;
+    }
+  }
   const hechos = project.evidencias.hechos;
   if (raiz && hechos) {
     // Hechos e instrucciones: <carpeta>/[_PILOTO/]<AAAA-MM>/<id>/<archivo> and <cola>/[_PILOTO/]<id>.json.
@@ -429,4 +452,19 @@ export async function subidaApp(req: NextRequest, slug: string) {
   } catch (error) {
     return NextResponse.json({ error: error instanceof Error ? error.message : 'dropbox_unavailable' }, { status: 503 });
   }
+}
+
+/**
+ * The list of enabled personnel and vehicles (Costa Arauco, ES-002 §4), as the office service publishes it: staff see
+ * everything with the generic reason; an external supervisor only its company and zones, without the reason.
+ */
+export async function personalApp(req: NextRequest, slug: string) {
+  const project = proyectoEvidencias(req, slug);
+  if (!project) return noExiste();
+  if (!project.evidencias.personal) return noExiste();
+  const acceso = await accesoEvidencias(req, project);
+  if (!acceso || !(acceso.completo || acceso.externo)) return sinAcceso();
+  const lista = await listaHabilitados(project);
+  if (!lista) return NextResponse.json({ lista: null }, { headers: { 'Cache-Control': 'private, no-store' } });
+  return NextResponse.json({ lista: listaPara(lista, acceso, zonasDeSubida(project, acceso)) }, { headers: { 'Cache-Control': 'private, no-store' } });
 }

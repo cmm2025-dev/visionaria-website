@@ -21,6 +21,10 @@
     "hechos": [
       "cmejias@visionaria.cl",
       "iandaur@visionaria.cl"
+    ],
+    "personal": [
+      "cmejias@visionaria.cl",
+      "iandaur@visionaria.cl"
     ]
   },
   "feriados": [
@@ -158,6 +162,38 @@
       "Terreno o recinto no disponible",
       "Interferencia no catastrada",
       "Otro"
+    ]
+  },
+  "personal": {
+    "carpeta": "/CAR/Entrada/Personal habilitado",
+    "prefijo": "CAR-12-",
+    "contiene": "_Personal_habilitado_",
+    "f30": "/CAR/Entrada/Personal habilitado/F30-1",
+    "cola_asistencia": "/CAR/Nucleo/Colas/Asistencia",
+    "zonas": [
+      "R160",
+      "LPR",
+      "CPD"
+    ],
+    "empresas": [
+      {
+        "empresa": "Visionaria",
+        "alcance": "Contratista",
+        "autorizacion": null,
+        "desde": "2026-12-28"
+      },
+      {
+        "empresa": "Dictek",
+        "alcance": "Subcontratista (GGCA-072/26)",
+        "autorizacion": "GGCA-072/26",
+        "desde": "2026-12-24"
+      },
+      {
+        "empresa": "Santander Import",
+        "alcance": "Subcontratista (GGCA-072/26)",
+        "autorizacion": "GGCA-072/26",
+        "desde": "2026-12-24"
+      }
     ]
   }
 }

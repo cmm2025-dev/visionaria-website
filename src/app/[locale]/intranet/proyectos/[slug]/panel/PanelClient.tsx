@@ -3,7 +3,7 @@
 import { useEffect, useMemo, useState, type FocusEvent, type PointerEvent, type ReactNode } from 'react';
 import Link from 'next/link';
 import { ArrowLeft, AlertTriangle, CheckCircle2, ExternalLink, Table2, BarChart3 } from 'lucide-react';
-import type { PanelRegistro, PanelSnapshot } from '@/lib/panelStore';
+import type { PanelPersonal, PanelRegistro, PanelSnapshot } from '@/lib/panelStore';
 import type { Latido } from '@/lib/latidos';
 import type { ResumenLibroPanel } from '@/lib/libroPanel';
 
@@ -512,6 +512,7 @@ export default function PanelClient({ locale, slug, nombre, comunas, etapas: ETA
       </div>
 
       {libro && <PlazosPanel libro={libro} href={`${proyecto}/comunicaciones`} card={card} cardStyle={cardStyle} />}
+      {snapshot.personal && <PersonalPanel p={snapshot.personal} card={card} cardStyle={cardStyle} />}
 
       {tip && (
         <div
@@ -615,6 +616,41 @@ function PlazosPanel({ libro, href, card, cardStyle }: { libro: ResumenLibroPane
               ))}</tbody></table>
           ) : <p className="text-slate-500">Sin actos del MOP abiertos.</p>}
         </div>
+      </div>
+    </div>
+  );
+}
+
+// E3: enabled personnel by company and front, vehicles, the age of Prevención's list and the last F-30-1 check. Counts only.
+function PersonalPanel({ p, card, cardStyle }: { p: PanelPersonal; card: string; cardStyle: Record<string, string> }) {
+  const fila = (nombre: string, c: { Habilitado: number; 'Por vencer': number; Bloqueado: number }) => (
+    <tr key={nombre} className="border-t" style={{ borderColor: 'var(--border)' }}>
+      <td className="py-2 pr-4">{nombre}</td><td className="py-2 pr-4" style={{ color: GOOD }}>{c.Habilitado}</td>
+      <td className="py-2 pr-4" style={{ color: '#b7791f' }}>{c['Por vencer']}</td><td className="py-2" style={{ color: CRITICAL }}>{c.Bloqueado}</td>
+    </tr>
+  );
+  const cabeza = (t: string) => <thead><tr className="text-left text-xs text-slate-400"><th className="py-2 pr-4 font-medium">{t}</th><th className="py-2 pr-4 font-medium">Habilitados</th><th className="py-2 pr-4 font-medium">Por vencer</th><th className="py-2 font-medium">Bloqueados</th></tr></thead>;
+  return (
+    <div className={`${card} mt-6`} style={cardStyle}>
+      <div className="flex flex-wrap items-baseline justify-between gap-3 mb-4">
+        <h2 className="text-lg font-bold">Personal habilitado</h2>
+        {p.lista ? (
+          <span className="text-xs" style={{ color: p.lista.dias > 7 ? CRITICAL : 'inherit' }}>
+            Lista de Prevención publicada el {fullDate(p.lista.publicada)}{p.lista.dias > 7 ? ` · hace ${p.lista.dias} días: debe publicarse al menos una vez por semana` : ''}
+          </span>
+        ) : <span className="text-xs" style={{ color: CRITICAL }}>Prevención todavía no publica la lista de habilitados</span>}
+      </div>
+      <div className="grid lg:grid-cols-2 gap-6 text-sm">
+        <table className="w-full">{cabeza('Empresa')}<tbody>{p.por_empresa.map(e => fila(e.empresa, e))}</tbody></table>
+        <table className="w-full">{cabeza('Frente')}<tbody>{p.por_zona.map(z => fila(z.zona, z))}</tbody></table>
+      </div>
+      <div className="flex flex-wrap gap-6 mt-4 text-sm">
+        <p>Vehículos: <span style={{ color: GOOD }}>{p.vehiculos.Habilitado ?? 0} habilitados</span> · <span style={{ color: '#b7791f' }}>{p.vehiculos['Por vencer'] ?? 0} por vencer</span> · <span style={{ color: CRITICAL }}>{p.vehiculos.Bloqueado ?? 0} bloqueados</span></p>
+        {p.f30 && (
+          <p>F-30-1 de {p.f30.mes.slice(5)}-{p.f30.mes.slice(0, 4)}: {Object.keys(p.f30.faltan).length || p.f30.sin_lista.length
+            ? <span style={{ color: CRITICAL }}>{[...Object.entries(p.f30.faltan).map(([e, n]) => `${e}: ${n} en faena sin aparecer`), ...p.f30.sin_lista.map(e => `${e}: falta la lista`)].join(' · ')}</span>
+            : <span style={{ color: GOOD }}>sin diferencias</span>}</p>
+        )}
       </div>
     </div>
   );

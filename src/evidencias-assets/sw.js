@@ -1,6 +1,6 @@
 // Served by the server with the project filled in (src/lib/evidenciasRutas.ts): its cache suffix (empty for DPR) and
 // every file of its app. Caches are shared by the whole site, so each project only ever deletes its own old caches.
-const SUFIJO=/*SUFIJO*/'',PREFIJO='visionaria-evidence'+SUFIJO+'-v',CACHE=PREFIJO+'27';
+const SUFIJO=/*SUFIJO*/'',PREFIJO='visionaria-evidence'+SUFIJO+'-v',CACHE=PREFIJO+'28';
 const FILES=/*ARCHIVOS*/[];
 self.addEventListener('install',event=>{event.waitUntil(caches.open(CACHE).then(cache=>cache.addAll(FILES)).then(()=>self.skipWaiting()));});
 self.addEventListener('activate',event=>{event.waitUntil(caches.keys().then(keys=>Promise.all(keys.filter(k=>k!==CACHE&&k.startsWith(PREFIJO)&&/^\d+$/.test(k.slice(PREFIJO.length))).map(k=>caches.delete(k)))).then(()=>self.clients.claim()));});
