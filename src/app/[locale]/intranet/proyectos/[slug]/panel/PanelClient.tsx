@@ -5,6 +5,7 @@ import Link from 'next/link';
 import { ArrowLeft, AlertTriangle, CheckCircle2, ExternalLink, Table2, BarChart3 } from 'lucide-react';
 import type { PanelRegistro, PanelSnapshot } from '@/lib/panelStore';
 import type { Latido } from '@/lib/latidos';
+import type { ResumenLibroPanel } from '@/lib/libroPanel';
 
 // The executive panel is internal and Spanish-only, like the Evidencias app it reports on.
 
@@ -69,6 +70,7 @@ export default function PanelClient({ locale, slug, nombre, comunas, etapas: ETA
   const [snapshot, setSnapshot] = useState<PanelSnapshot | null>(null);
   const [puntos, setPuntos] = useState<Punto[]>([]);
   const [telefonos, setTelefonos] = useState<Latido[]>([]);
+  const [libro, setLibro] = useState<ResumenLibroPanel | null>(null);
   const [comuna, setComuna] = useState<string>('Todas');
   const [periodo, setPeriodo] = useState<Periodo>('7');
   const [now, setNow] = useState(() => Date.now());
@@ -92,6 +94,7 @@ export default function PanelClient({ locale, slug, nombre, comunas, etapas: ETA
           setSnapshot(data.snapshot);
           setPuntos(data.puntos);
           setTelefonos(data.telefonos ?? []);
+          setLibro(data.libro ?? null);
           setNow(Date.now());
           setStatus('ready');
         })
@@ -508,6 +511,8 @@ export default function PanelClient({ locale, slug, nombre, comunas, etapas: ETA
         </div>
       </div>
 
+      {libro && <PlazosPanel libro={libro} href={`${proyecto}/comunicaciones`} card={card} cardStyle={cardStyle} />}
+
       {tip && (
         <div
           role="tooltip"
@@ -519,5 +524,98 @@ export default function PanelClient({ locale, slug, nombre, comunas, etapas: ETA
         </div>
       )}
     </div>,
+  );
+}
+
+// E2.7: deadlines, open facts against their 30-day limit, instructions and MOP acts, by folio and date only. The content
+// of each communication stays in «Comunicaciones».
+const LUZ: Record<string, { label: string; color: string }> = {
+  vencido: { label: 'Vencido', color: '#9f1d1d' }, rojo: { label: 'Menos de 2 días hábiles', color: CRITICAL },
+  amarillo: { label: 'Entre 5 y 2 días hábiles', color: '#b7791f' }, verde: { label: 'Más de 5 días hábiles', color: GOOD },
+  sin_plazo: { label: 'Sin plazo', color: '#64748b' }, cerrado: { label: 'Cerrada', color: '#64748b' },
+};
+
+function Luz({ semaforo, habiles }: { semaforo: string; habiles: number | null }) {
+  const l = LUZ[semaforo] ?? LUZ.sin_plazo;
+  return (
+    <span className="inline-flex items-center gap-1.5 text-xs font-semibold whitespace-nowrap" style={{ color: l.color }}>
+      <span className="inline-block w-2.5 h-2.5 rounded-full" style={{ background: l.color }} aria-hidden />
+      {semaforo === 'vencido' ? 'Vencido' : semaforo === 'sin_plazo' ? 'Sin fecha' : habiles === 0 ? 'Vence hoy' : habiles !== null ? `${habiles} día${habiles === 1 ? '' : 's'} hábil${habiles === 1 ? '' : 'es'}` : l.label}
+    </span>
+  );
+}
+
+function PlazosPanel({ libro, href, card, cardStyle }: { libro: ResumenLibroPanel; href: string; card: string; cardStyle: Record<string, string> }) {
+  const th = 'py-2 pr-4 font-medium';
+  return (
+    <div className={`${card} mt-6`} style={cardStyle}>
+      <div className="flex flex-wrap items-baseline justify-between gap-3 mb-4">
+        <h2 className="text-lg font-bold">Plazos, hechos e instrucciones</h2>
+        <Link href={href} className="text-sm font-semibold" style={{ color: '#F09422' }}>Abrir el libro de comunicaciones</Link>
+      </div>
+      <div className="grid grid-cols-2 sm:grid-cols-4 gap-3 mb-6">
+        {(['vencido', 'rojo', 'amarillo', 'verde'] as const).map(k => (
+          <div key={k} className="rounded-xl border p-3" style={{ borderColor: 'var(--border)' }}>
+            <p className="text-2xl font-extrabold" style={{ color: LUZ[k].color }}>{libro.cuenta[k]}</p>
+            <p className="text-xs text-slate-400">{LUZ[k].label}</p>
+          </div>
+        ))}
+      </div>
+      <div className="grid lg:grid-cols-2 gap-6 text-sm">
+        <div>
+          <h3 className="font-semibold mb-2">Plazos por vencer y vencidos</h3>
+          {libro.plazos.length ? (
+            <table className="w-full"><thead><tr className="text-left text-xs text-slate-400"><th className={th}>Folio</th><th className={th}>Tema</th><th className={th}>Fecha límite</th><th className="py-2">Plazo</th></tr></thead>
+              <tbody>{libro.plazos.map(p => (
+                <tr key={p.folio} className="border-t" style={{ borderColor: 'var(--border)' }}>
+                  <td className="py-2 pr-4 font-mono text-xs whitespace-nowrap">{p.folio}</td><td className="py-2 pr-4">{p.tipo} · {p.tema}</td>
+                  <td className="py-2 pr-4 whitespace-nowrap">{p.limite ? fullDate(p.limite) : '—'}</td>
+                  <td className="py-2">{p.nota ? <span className="text-xs font-semibold" style={{ color: '#b7791f' }}>{p.nota}</span> : <Luz semaforo={p.semaforo} habiles={p.habiles} />}</td>
+                </tr>
+              ))}</tbody></table>
+          ) : <p className="text-slate-500">Ningún plazo vencido ni por vencer en los próximos 5 días hábiles.</p>}
+        </div>
+        <div>
+          <h3 className="font-semibold mb-2">Hechos abiertos <span className="text-xs text-slate-400 font-normal">· la solicitud de ampliación vence el día 30</span></h3>
+          {libro.hechos.length ? (
+            <table className="w-full"><thead><tr className="text-left text-xs text-slate-400"><th className={th}>Folio</th><th className={th}>Hecho</th><th className={th}>Inicio</th><th className="py-2">Día</th></tr></thead>
+              <tbody>{libro.hechos.map(h => (
+                <tr key={h.folio} className="border-t" style={{ borderColor: 'var(--border)' }}>
+                  <td className="py-2 pr-4 font-mono text-xs whitespace-nowrap">{h.folio}</td><td className="py-2 pr-4">{h.tipo}</td>
+                  <td className="py-2 pr-4 whitespace-nowrap">{fullDate(h.inicio)}</td>
+                  <td className="py-2 whitespace-nowrap text-xs font-semibold" style={{ color: h.dias >= 30 ? '#9f1d1d' : h.dias >= 20 ? CRITICAL : 'inherit' }}>
+                    {h.dias >= 30 ? `Día ${h.dias}: venció el ${fullDate(h.vence)}` : `Día ${h.dias} de 30 · vence el ${fullDate(h.vence)}`}
+                  </td>
+                </tr>
+              ))}</tbody></table>
+          ) : <p className="text-slate-500">Sin hechos abiertos.</p>}
+        </div>
+        <div>
+          <h3 className="font-semibold mb-2">Instrucciones de COAR o del Inspector Fiscal</h3>
+          {libro.instrucciones.length ? (
+            <table className="w-full"><thead><tr className="text-left text-xs text-slate-400"><th className={th}>Folio</th><th className={th}>De</th><th className={th}>Plazo</th><th className="py-2"></th></tr></thead>
+              <tbody>{libro.instrucciones.map(i => (
+                <tr key={i.folio} className="border-t" style={{ borderColor: 'var(--border)' }}>
+                  <td className="py-2 pr-4 font-mono text-xs whitespace-nowrap">{i.folio}</td><td className="py-2 pr-4">{i.quien}{i.forma === 'verbal' ? ' · verbal' : ''}</td>
+                  <td className="py-2 pr-4 whitespace-nowrap">{i.limite ? fullDate(i.limite) : '—'}</td><td className="py-2"><Luz semaforo={i.semaforo} habiles={i.habiles} /></td>
+                </tr>
+              ))}</tbody></table>
+          ) : <p className="text-slate-500">Sin instrucciones abiertas.</p>}
+        </div>
+        <div>
+          <h3 className="font-semibold mb-2">Actos del MOP o del Inspector Fiscal <span className="text-xs text-slate-400 font-normal">· vía COAR</span></h3>
+          {libro.actosMop.length ? (
+            <table className="w-full"><thead><tr className="text-left text-xs text-slate-400"><th className={th}>Folio</th><th className={th}>Acto</th><th className={th}>Fecha del acto</th><th className={th}>Comunicación de COAR</th><th className="py-2">Plazo</th></tr></thead>
+              <tbody>{libro.actosMop.map(a => (
+                <tr key={a.folio} className="border-t" style={{ borderColor: 'var(--border)' }}>
+                  <td className="py-2 pr-4 font-mono text-xs whitespace-nowrap">{a.folio}</td><td className="py-2 pr-4">{a.tipo}</td>
+                  <td className="py-2 pr-4 whitespace-nowrap">{fullDate(a.fecha_acto)}</td><td className="py-2 pr-4 whitespace-nowrap">{fullDate(a.fecha_comunicacion)}</td>
+                  <td className="py-2">{a.falta_vencimiento ? <span className="text-xs font-semibold" style={{ color: '#b7791f' }}>Falta el vencimiento para COAR</span> : <Luz semaforo={a.semaforo} habiles={null} />}</td>
+                </tr>
+              ))}</tbody></table>
+          ) : <p className="text-slate-500">Sin actos del MOP abiertos.</p>}
+        </div>
+      </div>
+    </div>
   );
 }

@@ -42,7 +42,18 @@ def resumen(conn):
         FROM fibra_registros ORDER BY clave''').fetchall()
     for r in fibra:
         r['guardado_en'] = r['guardado_en'].isoformat() if r['guardado_en'] else None
-    return {'comunas': comunas, 'registros': registros, 'levantamientos': levantamientos, 'fibra': fibra}
+    out = {'comunas': comunas, 'registros': registros, 'levantamientos': levantamientos, 'fibra': fibra}
+    # El libro de comunicaciones (Costa Arauco): solo si el proyecto lo lleva. La Intranet lo muestra solo a gestión.
+    from . import comunicaciones
+    try:
+        libro = comunicaciones.resumen_libro(conn)
+    except Exception:
+        conn.rollback()
+        log.exception('No se pudo armar el libro para la Intranet; el resto del resumen se envía igual.')
+        libro = None
+    if libro is not None:
+        out['libro'] = libro
+    return out
 
 
 class Publicador:

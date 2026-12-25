@@ -1,5 +1,7 @@
 import { isIntranetAdmin, emailInAllowlists } from '@/lib/session';
 import { personaVigente, registroExterno, ROLES_EXTERNOS, type RolPersona } from '@/lib/personas';
+import { capturaDesdeEstado, type ListasEstado } from '@/lib/estadoCaptura';
+import estadoCar from '@/evidencias-assets/proyectos/costa-arauco/estado.json';
 
 /**
  * Projects the Intranet groups its tools under. Each project gets its own mini-site at
@@ -55,13 +57,25 @@ export interface Project {
   modules: ProjectModule[];
   evidencias?: EvidenciasConfig;
   panel?: PanelConfig;
+  /**
+   * The libro de comunicaciones (Costa Arauco, E2.4): the office service keeps it and pushes it in the panel summary; the
+   * Intranet's «Comunicaciones» shows it to management and leaves signed requests in this queue, relative to the
+   * Evidencias root (by id), with the panel token as the signing key.
+   */
+  comunicaciones?: { cola: string };
 }
 
 /** One activity of the parte diario: its label and file slug mirror the planilla's «Listas» sheet. */
 export type Actividad = [label: string, slug: string, tipo: 'Etapa' | 'Novedad'];
 
-/** One guided shot of a stage. A «documento» (a PDF, an OTDR file, a video) is listed as a reminder, not taken. */
-export interface Toma { codigo: string; label: string; tipo?: 'foto' | 'documento' }
+/**
+ * One guided shot of a stage. A «foto» is taken in the app; a «video» or «documento» is listed as a reminder, not
+ * taken; a «dato» is a value written in the form.
+ */
+export interface Toma {
+  codigo: string; label: string; tipo?: 'foto' | 'video' | 'documento' | 'dato'; archivo?: string; obligatoria?: boolean;
+  condicion?: string; regla?: { campo: 'camaras'; contiene: string }; repeticion?: string; varias?: boolean; unidad?: string; nota?: string;
+}
 
 /** One stage of a kind of location, with its guided shots. Its label is the planilla's «Hecho» text. */
 export interface Etapa { codigo: string; label: string; tomas: Toma[] }
@@ -69,19 +83,13 @@ export interface Etapa { codigo: string; label: string; tomas: Toma[] }
 /**
  * Capture by stages (Costa Arauco): the stages depend on the kind of location (catalogue «grupo»), each stage has its
  * guided shots, and photos are named <prefijo>-<ubicación>-<etapa>-<AAAAMMDD>-<hhmmss>-<n>.<ext> inside
- * <raíz>/<carpeta de la zona>/Fotos/<ubicación>/<etapa>/. Without it the app works as for DPR.
+ * <raíz>/<carpetaFotos>/[_PILOTO_CAPTURA/]<zona>/<ubicación>/<etapa>/. Without it the app works as for DPR.
  */
 export interface CapturaPorEtapas {
   prefijo: string;
-  /** Folder of each zone in Dropbox (the «frente» folders of Operaciones). */
-  carpetasZona: Record<string, string>;
+  /** Photos folder, relative to the root (Costa Arauco: Nucleo/Fotos, CAR-01-ES-003 §3.4). */
+  carpetaFotos: string;
   etapas: Record<string, Etapa[]>;
-}
-
-/** The parte diario activities of a project that captures by stages: every stage, once, as an «Etapa». */
-export function actividadesDeEtapas(c: CapturaPorEtapas): Actividad[] {
-  const vistas = new Set<string>();
-  return Object.values(c.etapas).flat().filter(e => !vistas.has(e.label) && vistas.add(e.label)).map(e => [e.label, e.codigo.toLowerCase(), 'Etapa']);
 }
 
 /**
@@ -98,6 +106,14 @@ export interface EvidenciasConfig {
   datos: string;
   actividades: Actividad[];
   ejecutores: string[];
+  /** «Ejecutó» values that need the name written in the note («Requiere nombre: Sí» in the lists). */
+  ejecutoresConNombre?: string[];
+  /**
+   * Folder under the root where the office service publishes the catalogue and lists the team keeps in Entrada
+   * (catalogo.json, listas.json). With it, the data folder holds estado.json (the bundled copy) instead of
+   * catalogue.json, and the server serves what is published (src/lib/estadoNucleo.ts).
+   */
+  estadoNucleo?: string;
   /** Offers the «Levantamiento» screen (needs levantamiento.json in the data folder). */
   levantamiento: boolean;
   /** Comunas with a fiber survey (fibra_<Comuna>.json in the data folder); empty for none. */
@@ -116,6 +132,16 @@ export interface EvidenciasConfig {
   capturaPorEtapas?: CapturaPorEtapas;
   /** Dropbox folders the app and the server never read or write, whatever the configuration says. */
   rutasProhibidas?: string[];
+  /**
+   * Hechos e instrucciones (Costa Arauco, ES-001 §7): the app's screen for field staff and management (never external
+   * accounts). Folders relative to the root (by id): `cola` gets one JSON per record, `carpeta` its photos and documents.
+   */
+  hechos?: { cola: string; carpeta: string; tipos: string[] };
+  /**
+   * No phone ever holds a Dropbox credential: every upload, staff included, goes through a one-file link the server
+   * issues after checking the role, company and zone (Costa Arauco, CAR-01-ES-003 rule 13). The token route refuses.
+   */
+  soloEnlaces?: boolean;
   env: {
     /** Root by name (DPR). */
     raiz?: string;
@@ -129,7 +155,10 @@ export interface EvidenciasConfig {
     colaParte: string;
     colaLevantamiento: string;
     verTodo: string;
-    /** Own Dropbox app; unset vars fall back to the shared DROPBOX_APP_KEY/APP_SECRET/REFRESH_TOKEN. */
+    /**
+     * The project's own Dropbox identity (Costa Arauco: a technical account that only reaches its folder). When set,
+     * only these vars are used: never the company's shared app, which reaches everything.
+     */
     dropbox?: { appKey: string; appSecret: string; refreshToken: string };
   };
 }
@@ -142,45 +171,17 @@ export interface PanelConfig {
   legado?: boolean;
 }
 
-const foto = (codigo: string, label: string): Toma => ({ codigo, label });
-const doc = (codigo: string, label: string): Toma => ({ codigo, label, tipo: 'documento' });
-
-/** Costa Arauco's stages and guided shots per kind of location (CAR-01-ES-001 §4.1). */
+/**
+ * Costa Arauco's stages and guided shots per kind of location, from the copy bundled with the app of what the team
+ * publishes in Entrada («Hecho» of CAR-04-LS-001). At run time the server uses what the office service publishes in
+ * Nucleo/Estado (src/lib/estadoNucleo.ts); this copy is the fallback and what the panel lists before the first read.
+ */
+const ESTADO_CAR = capturaDesdeEstado(estadoCar.puntos, estadoCar as ListasEstado);
 const CAPTURA_CAR: CapturaPorEtapas = {
   prefijo: 'CAR',
-  // Names to confirm against Operaciones before the pilot (CAR-01-ES-001 §3.2).
-  carpetasZona: { R160: 'Ruta 160', LPR: 'Peajes LPR', CPD: 'CPD y centros de monitoreo' },
-  etapas: {
-    captura: [
-      { codigo: 'E00', label: 'Condición inicial', tomas: [foto('1', 'Orientación norte'), foto('2', 'Orientación sur'), foto('3', 'Orientación oriente'), foto('4', 'Orientación poniente'), foto('5', 'Empalme o luminaria existente'), foto('6', 'Calzada y berma'), foto('7', 'Daños preexistentes')] },
-      { codigo: 'E01', label: 'Replanteo y autorización de trabajo en ruta', tomas: [foto('1', 'Autorización vigente'), foto('2', 'Señalización instalada'), foto('3', 'Replanteo')] },
-      { codigo: 'E02', label: 'Mecánica de suelos', tomas: [foto('1', 'Toma de muestra'), doc('2', 'Certificado del laboratorio (PDF)')] },
-      { codigo: 'E03', label: 'Excavación y fundación', tomas: [foto('1', 'Excavación'), foto('2', 'Armadura y pernos antes de hormigonar'), foto('3', 'Guía del hormigón'), foto('4', 'Probetas')] },
-      { codigo: 'E04', label: 'Malla de puesta a tierra', tomas: [foto('1', 'Malla antes de tapar'), foto('2', 'Instrumento con la lectura (menos de 5 ohm)')] },
-      { codigo: 'E05', label: 'Poste de 14 m', tomas: [foto('1', 'Izado'), foto('2', 'Aplomado'), foto('3', 'Canastillo y brazo (en NT)'), foto('4', 'Placa del poste')] },
-      { codigo: 'E06', label: 'Canalización', tomas: [foto('1', 'Cañería galvanizada antes de tapar'), foto('2', 'Conduit antes de tapar'), foto('3', 'Cruces antes de tapar')] },
-      { codigo: 'E07', label: 'Energía', tomas: [foto('1', 'Empalme o subestación'), foto('2', 'Tablero'), foto('3', 'Protecciones'), foto('4', 'Supresor'), foto('5', 'Número de medidor')] },
-      { codigo: 'E08', label: 'Acometida de fibra', tomas: [foto('1', 'Derivación'), foto('2', 'Bandeja de empalme'), doc('3', 'Archivo OTDR')] },
-      { codigo: 'E09', label: 'Montaje de equipos', tomas: [foto('1', 'Cámara'), foto('2', 'Cámara dual térmica (en NT)'), foto('3', 'Gabinetes'), foto('4', 'Respaldo eléctrico'), foto('5', 'Etiqueta con número de serie de cada equipo')] },
-      { codigo: 'E10', label: 'Iluminación', tomas: [foto('1', 'Luminarias retiradas'), foto('2', 'Luminarias instaladas')] },
-      { codigo: 'E11', label: 'Energización y pruebas', tomas: [foto('1', 'Prueba de autonomía de 6 horas'), doc('2', 'Video del punto en la plataforma'), doc('3', 'Protocolo firmado')] },
-      { codigo: 'E12', label: 'Entrega', tomas: [foto('1', 'Punto terminado'), doc('2', 'As-built del punto'), foto('3', 'Observaciones del Inspector Fiscal cerradas')] },
-    ],
-    peaje: [
-      { codigo: 'E00', label: 'Condición inicial por vía y sala técnica', tomas: [foto('1', 'Cada vía'), foto('2', 'Sala técnica')] },
-      { codigo: 'E01', label: 'Tablero exclusivo y UPS de 10 kVA', tomas: [foto('1', 'Tablero exclusivo'), foto('2', 'UPS de 10 kVA')] },
-      { codigo: 'E02', label: 'Postación y montaje por vía', tomas: [foto('1', 'Postación'), foto('2', 'Montaje por vía'), foto('3', 'Serie de cada lector')] },
-      { codigo: 'E03', label: 'Cableado y comunicaciones', tomas: [foto('1', 'Cableado'), foto('2', 'Comunicaciones')] },
-      { codigo: 'E04', label: 'Integración y prueba de lectura por vía', tomas: [foto('1', 'Prueba de lectura por vía (las patentes de prueba solo en el protocolo)'), doc('2', 'Protocolo de prueba')] },
-    ],
-    recinto: [
-      { codigo: 'E00', label: 'Condición inicial y acta de disponibilidad', tomas: [foto('1', 'Condición inicial'), doc('2', 'Acta de disponibilidad')] },
-      { codigo: 'E01', label: 'Habilitación del recinto', tomas: [foto('1', 'Obra civil'), foto('2', 'Resistencia al fuego'), foto('3', 'Climatización'), foto('4', 'Instalación eléctrica')] },
-      { codigo: 'E02', label: 'Montaje de racks y equipos', tomas: [foto('1', 'Racks'), foto('2', 'Servidores y almacenamiento'), foto('3', 'Conmutación'), foto('4', 'Pantallas'), foto('5', 'Series de los equipos')] },
-      { codigo: 'E03', label: 'Configuración y pruebas de conmutación', tomas: [foto('1', 'Pruebas de conmutación')] },
-      { codigo: 'E04', label: 'Capacitación', tomas: [foto('1', 'Lista de asistencia')] },
-    ],
-  },
+  // Inside the app's folder, in the zone only its technical account reaches (CAR-01-ES-003 §3.4).
+  carpetaFotos: 'Nucleo/Fotos',
+  etapas: ESTADO_CAR.etapas,
 };
 
 export const PROJECTS: Project[] = [
@@ -287,6 +288,13 @@ export const PROJECTS: Project[] = [
         roles: ['personas'],
       },
       {
+        id: 'comunicaciones',
+        title: 'Comunicaciones',
+        description: 'Libro de comunicaciones: folios, plazos con semáforo, alta, estados y notas.',
+        href: '/intranet/proyectos/costa-arauco/comunicaciones',
+        roles: ['gestion'],
+      },
+      {
         id: 'panel',
         title: 'Panel del proyecto',
         description: 'Avance por etapa y por frente, teléfonos con registros sin enviar y filas por corregir.',
@@ -296,9 +304,11 @@ export const PROJECTS: Project[] = [
     ],
     evidencias: {
       datos: 'proyectos/costa-arauco',
-      // Proposal of CAR-01-ES-001 §4 until the planillas CAR-04-PL-00x have their «Listas» loaded; the planilla prevails.
-      actividades: actividadesDeEtapas(CAPTURA_CAR),
-      ejecutores: ['Visionaria', 'Dictek', 'Santander Import', 'Distribuidora eléctrica', 'COAR', 'Otro (con nombre)'],
+      // From the lists the team publishes in Entrada (CAR-04-LS-001); bundled copy, the published one prevails.
+      actividades: ESTADO_CAR.actividades,
+      ejecutores: ESTADO_CAR.ejecutores,
+      ejecutoresConNombre: ESTADO_CAR.ejecutoresConNombre,
+      estadoNucleo: 'Nucleo/Estado',
       levantamiento: false,
       fibraComunas: [],
       // A label, not a folder: the root is PROYECTO_CAR_DROPBOX_ID (the «COAR-Gestion» folder's fixed id), so the folder
@@ -309,10 +319,21 @@ export const PROJECTS: Project[] = [
       // The Director jefe ejecutivo del proyecto (CAR-01-ES-003 §4).
       verTodo: ['cmejias@visionaria.cl'],
       capturaPorEtapas: CAPTURA_CAR,
-      // The Sala is never read or written (rule 6 of CAR-01-ES-003).
-      rutasProhibidas: ['/Proyectos/2026-Sala_CostaArauco'],
+      // The app only works in its own folder: never the Sala nor Operaciones (rule 6 of CAR-01-ES-003). Its technical
+      // account cannot reach them either; this is the second lock.
+      rutasProhibidas: ['/Proyectos/2026-Sala_CostaArauco', '/Proyectos/2026-CAR_OPERACIONES'],
+      soloEnlaces: true,
+      // The same queue and types as «hechos» in the service's proyecto.json.
+      hechos: {
+        cola: 'Nucleo/Colas/Hechos',
+        carpeta: 'Nucleo/Hechos',
+        tipos: ['Entorpecimiento de la CENCO o de una comisaría', 'Falla energética', 'Incendio', 'Acto de terceros', 'Caso fortuito o fuerza mayor',
+          'Clima', 'Distribuidora', 'Terreno o recinto no disponible', 'Interferencia no catastrada', 'Otro'],
+      },
       env: {
         raizId: 'PROYECTO_CAR_DROPBOX_ID',
+        // The app's technical Dropbox account (CAR-01-ES-003 §3.4), member only of the app's folder.
+        dropbox: { appKey: 'PROYECTO_CAR_DROPBOX_APP_KEY', appSecret: 'PROYECTO_CAR_DROPBOX_APP_SECRET', refreshToken: 'PROYECTO_CAR_DROPBOX_REFRESH_TOKEN' },
         alias: 'PROYECTO_CAR_DROPBOX_ALIAS',
         piloto: 'PROYECTO_CAR_PILOTO',
         colaParte: 'PROYECTO_CAR_COLA_PARTE',
@@ -321,6 +342,8 @@ export const PROJECTS: Project[] = [
       },
     },
     panel: { tokenEnv: 'PROYECTO_CAR_PANEL_TOKEN' },
+    // The same queue as «libro.cola» in the service's proyecto.json (/CAR/Nucleo/Colas/Comunicaciones).
+    comunicaciones: { cola: 'Nucleo/Colas/Comunicaciones' },
   },
 ];
 

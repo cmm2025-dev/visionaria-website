@@ -145,6 +145,85 @@ servicio cambia por el id fijo de la carpeta raíz (hoy «COAR-Gestion») antes 
 `comunas.json` y `proyecto.json` empiezan con `/CAR`, y las rutas de fotos que llegan de la app también, junto con el id
 de cada archivo. Mover o renombrar la carpeta en Dropbox no obliga a cambiar nada ni a correr `reenlazar`.
 
+**Acceso acotado (CAR-01-ES-003 §3.4):** el servicio de CAR usa la cuenta técnica de Dropbox de la app, que solo es
+miembro de su carpeta, y además se impone tres candados: `PARTE_SOLO_DENTRO=/CAR` (nada fuera de la carpeta de la app),
+`PARTE_SOLO_LECTURA=/CAR/Entrada` (lee lo que publica el equipo pero nunca lo modifica ni lo mueve) y
+`PARTE_RUTAS_PROHIBIDAS` (la Sala y Operaciones). Las colas, fotos, estado y respaldos van en `/CAR/Nucleo/…`; las
+planillas que escribe, en `/CAR/Salida/…` (piloto: `/CAR/Salida/_PILOTO/`).
+
 Todos los comandos llevan `-p car-parte` (por ejemplo `docker compose -p car-parte exec parte python3 -m parte estado
 --comuna CPD`). `PARTE_RUTAS_PROHIBIDAS` hace que cualquier operación sobre la Sala falle antes de llegar a Dropbox.
 Las zonas son `R160`, `LPR` y `CPD`; mientras dure el piloto, las colas son las de `_Colas/Parte diario/_PILOTO/<Zona>`.
+
+## Libro de comunicaciones (Costa Arauco)
+
+Registro único, numerado y de solo agregar de las comunicaciones formales y de las decisiones internas
+(CAR-01-ES-002 §3). Se activa con el bloque `libro` de `proyecto.json` (ver `ejemplos/costa-arauco/proyecto.json`):
+
+- `codigo`: el del proyecto; los folios son `CAR-CL-0001`, `CAR-INT-0001`, `CAR-EXT-0001` y `COAR-<número de COAR>`.
+- `libro.cola`: la cola de solicitudes que deja la Intranet. Cada solicitud va firmada con el token del panel del
+  proyecto (`PARTE_PANEL_TOKEN`); una sin firma válida se rechaza.
+- `libro.direccion` y `libro.administrador`: quiénes pueden registrar la aprobación de la Dirección y la firma del
+  Administrador de Contrato.
+- `destinatarios.plazos`: quiénes reciben las alertas internas de plazo (solo roles de gestión y personas, regla 12).
+- `feriados`: fechas «AAAA-MM-DD», solo mientras no haya un extracto del registro maestro leído (los del extracto
+  mandan; si la tabla cambia, los plazos abiertos se recalculan con un evento «plazo», sin tocar el folio).
+- `asunto`: la codificación del asunto (CAR-01-ES-003 §3.5): referencia del contrato por fecha (`GGCA-037/26` hasta el
+  27-12-2026, `SCCA 04-DS150` desde la firma), catálogo de temas, expresión regular y prefijos de respuesta. El asunto
+  queda `[CONTRATO][Costa Arauco][TIPO][Tema] Descripción · Folio`; un tema fuera del catálogo va como «Otro» y queda
+  para revisión. Sin este bloque (DPR), el asunto sigue la DIR-P07 como siempre.
+- `libro.correspondencia`: la carpeta donde el Administrador deja la copia de cada correo formal (`.eml` o `.msg`
+  completos), los dominios propios y los de COAR y la Inspección Fiscal (`dominios_cl`). Ver abajo.
+
+### En la Intranet («Comunicaciones»)
+
+El libro va en el resumen cifrado que el servicio manda al panel (`PARTE_PANEL_URL`, `PARTE_PANEL_TOKEN`): folios con su
+estado, plazo vigente, semáforo en días hábiles, historia y documentos, y el resultado de cada solicitud. La Intranet lo
+muestra solo a gestión y deja cada alta, cambio de estado o nota como una solicitud firmada en `libro.cola`; el servicio
+la aplica o la rechaza en su ciclo. El servicio nunca expone la base.
+
+### Expedientes, libro importado y estado de pago
+
+- **Expediente:** se pide desde «Comunicaciones» (por folio o por tema). El servicio lo arma en `libro.expedientes`
+  (`/CAR/Salida/Expedientes`): `indice.html`, `indice.pdf` (con LibreOffice), `huellas.txt` y `documentos/` con la copia
+  de cada documento. Nada se mueve ni se modifica.
+- **Libro llevado fuera del sistema:** `entrada.libro` de `proyecto.json` (carpeta y prefijo; un solo archivo vigente).
+  Columnas: Folio · Sentido · Tipo · Tema · Descripción · Remitente · Destinatarios · Fecha del documento · Fecha de
+  efecto · Estado · Fecha límite · Base del plazo · Cláusula · Responsable · N° de COAR. Cada versión se lee una vez; o
+  entra completa o no entra ninguna fila (y se avisa a `fallas`).
+- **Estado de pago:** el primer día hábil de cada mes, aviso a `hechos` con los hechos del mes anterior.
+
+### Hechos e instrucciones
+
+Con el bloque `hechos` de `proyecto.json` (cola y tipos) y el rol `destinatarios.hechos`, el servicio lee en cada pasada
+del libro la cola de hechos que deja la app (y su `_PILOTO`): valida cada registro, le abre su folio y su plazo en el
+libro, agrega sus fotos y documentos con su huella y avisa por correo INT (sin el texto libre). A los 20 días del inicio
+de un hecho con efecto en plazo, si su folio sigue abierto, avisa que la solicitud de ampliación vence el día 30.
+
+### Correspondencia
+
+En cada pasada del libro, el servicio lee `Entrada/Correspondencia/` (con sus subcarpetas, sin «Reemplazadas») sin mover
+ni modificar nada y registra cada correo nuevo, reconocido por su huella: la misma copia con otro nombre no se registra
+dos veces.
+
+- Sentido y tipo por las direcciones: propio → COAR o Inspección Fiscal es saliente `CL`; de ellos, entrante `CL`; con
+  terceros, `EXT`; solo entre direcciones propias, `INT`.
+- Una carta de COAR entra con su número como folio (`COAR-GGCA-072/26`, del asunto o del nombre del PDF adjunto). Si ya
+  existe, se le agregan los documentos.
+- Una saliente cuyo folio va en el asunto pasa a «Enviada» si ya tenía la firma del Administrador; una saliente sin
+  folio entra como folio nuevo, ya «Enviada».
+- Fecha de efecto (cl. 36.1): la constancia de envío del correo, en el detalle del folio.
+- Se guardan el asunto, las direcciones, las fechas y las huellas del correo y de sus adjuntos (sin las imágenes de la
+  firma). El cuerpo no se guarda.
+- Un correo que no se puede leer queda anotado y se avisa una vez a `fallas`.
+
+Las filas del libro no se pueden modificar ni borrar: lo impide la base. Una corrección es un folio nuevo que cita al
+anterior. Cada folio y cada evento llevan la hora del servidor y una huella SHA-256 encadenada:
+
+```bash
+./parte.sh libro               # una pasada: solicitudes, «Vencida» y alertas de plazo
+./parte.sh libro-verificar     # recalcula las huellas y revisa que la numeración no tenga huecos
+```
+
+Las pruebas del libro corren contra un PostgreSQL de prueba: `PARTE_DB_PRUEBA=postgresql://…/postgres python3 -m
+unittest discover -s tests` (sin esa variable se saltan).

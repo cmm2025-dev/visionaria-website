@@ -6,7 +6,13 @@ código, para que otro proyecto de Operaciones use su propio ID y nombre. Cada e
 
 La app solo escribe al equipo: un correo CL o EXT, o con un destinatario fuera de los dominios internos, no se envía
 y queda registrado como rechazado. Sin PARTE_RESEND_API_KEY o sin destinatarios para el rol, no se envía nada y el
-servicio sigue igual (queda registrado como «sin_configurar»)."""
+servicio sigue igual (queda registrado como «sin_configurar»).
+
+Codificación del asunto: con el bloque «asunto» en proyecto.json (Costa Arauco, CAR-01-ES-003 §3.5) el asunto es
+[CONTRATO][proyecto][TIPO][Tema] Descripción · Folio, con el contrato que rige en la fecha (la referencia de la
+licitación hasta la firma, el número del contrato desde ella), el tema tomado de un catálogo y el folio del libro al
+final. Sin ese bloque, el formato de la DIR-P07 (DPR) no cambia."""
+import datetime
 import functools
 import hashlib
 import json
@@ -52,11 +58,88 @@ def tema_normalizado(tema):
     return re.sub(r'\s+', ' ', sin_tildes.replace('[', ' ').replace(']', ' ')).strip().upper()
 
 
-def asunto(tipo, tema):
-    """[licitación][proyecto][TIPO][TEMA]. Si no cabe en el máximo, se recorta el tema; el prefijo, nunca."""
+def codificacion():
+    """El bloque «asunto» de proyecto.json (§3.5 de Costa Arauco), o None para el formato de la DIR-P07."""
+    return (proyecto() or {}).get('asunto') or None
+
+
+def _sin_tildes(t):
+    return ''.join(c for c in unicodedata.normalize('NFD', str(t or '')) if unicodedata.category(c) != 'Mn').lower().strip()
+
+
+def tema_del_catalogo(tema):
+    """El tema tal como lo escribe el catálogo («energia» → «Energía»), o None si no está."""
+    for t in (codificacion() or {}).get('temas') or []:
+        if _sin_tildes(t) == _sin_tildes(tema):
+            return t
+    return None
+
+
+def contrato_vigente(fecha=None):
+    """La referencia del bloque CONTRATO en una fecha: la de la licitación hasta la firma, la del contrato desde ella."""
+    if fecha is None:
+        try:
+            from zoneinfo import ZoneInfo
+            fecha = datetime.datetime.now(ZoneInfo('America/Santiago')).date()
+        except Exception:
+            fecha = datetime.date.today()
+    for c in (codificacion() or {}).get('contrato') or []:
+        desde = datetime.date.fromisoformat(c['desde']) if c.get('desde') else datetime.date.min
+        hasta = datetime.date.fromisoformat(c['hasta']) if c.get('hasta') else datetime.date.max
+        if desde <= fecha <= hasta:
+            return c['valor']
+    raise ValueError('proyecto.json: ninguna referencia de contrato rige el %s.' % fecha.isoformat())
+
+
+def _texto_asunto(t):
+    return re.sub(r'\s+', ' ', str(t or '').replace('[', '(').replace(']', ')')).strip()
+
+
+def _asunto_codificado(p, tipo, tema, descripcion, folio, fecha):
+    maximo = int(p.get('asunto_max') or 160)
+    canon = tema_del_catalogo(tema)
+    if canon is None:
+        # Un tema fuera del catálogo va como «Otro» y su texto pasa a la descripción (queda para revisión).
+        canon, descripcion = 'Otro', ' '.join(x for x in (_texto_asunto(tema), _texto_asunto(descripcion)) if x)
+    prefijo = '[%s][%s][%s][%s]' % (contrato_vigente(fecha), p['nombre'], tipo, canon)
+    final = ' · %s' % folio if folio else ''
+    texto = _texto_asunto(descripcion)
+    cabe = maximo - len(prefijo) - len(final) - 1
+    if len(texto) > cabe:
+        texto = texto[:max(cabe, 0)].rstrip()
+    return (prefijo + (' ' + texto if texto else '') + final).strip()
+
+
+def leer_asunto(asunto_recibido):
+    """Lee un asunto con la codificación del proyecto, sin los prefijos de respuesta y reenvío. None si no la sigue.
+    Devuelve {contrato, tipo, tema, tema_valido, descripcion, folio}."""
+    c = codificacion()
+    if not c:
+        return None
+    prefijos = [x.lower() for x in c.get('prefijos_respuesta') or ['RE:', 'RV:', 'FW:', 'FWD:', 'TR:']]
+    t = str(asunto_recibido or '').strip()
+    cambio = True
+    while cambio:
+        cambio = False
+        for x in prefijos:
+            if t.lower().startswith(x):
+                t, cambio = t[len(x):].strip(), True
+    m = re.match(c['regex_asunto'], t)
+    if not m:
+        return None
+    tema = tema_del_catalogo(m.group(3))
+    return {'contrato': m.group(1), 'tipo': m.group(2), 'tema': tema or 'Otro', 'tema_valido': tema is not None,
+            'descripcion': m.group(4) or '', 'folio': m.group(5)}
+
+
+def asunto(tipo, tema, descripcion=None, folio=None, fecha=None):
+    """[licitación][proyecto][TIPO][TEMA]. Si no cabe en el máximo, se recorta el tema; el prefijo, nunca.
+    Con la codificación del proyecto (§3.5): [CONTRATO][proyecto][TIPO][Tema] Descripción · Folio."""
     if tipo not in TIPOS:
         raise ValueError('Tipo de correo «%s» no válido: debe ser INT, CL o EXT.' % tipo)
     p = _requiere_proyecto()
+    if codificacion():
+        return _asunto_codificado(p, tipo, tema, descripcion, folio, fecha)
     maximo = int(p.get('asunto_max') or 120)
     prefijo = '[%s][%s][%s]' % (p['licitacion'], p['nombre'], tipo)
     t = tema_normalizado(tema)
@@ -111,12 +194,12 @@ def _post_resend(cuerpo_json, clave):
         return json.loads(resp.read() or b'{}')
 
 
-def enviar(conn, tipo, tema, para, texto, evento, envio=_post_resend):
+def enviar(conn, tipo, tema, para, texto, evento, envio=_post_resend, descripcion=None, folio=None):
     """Arma el asunto, revisa el correo, lo envía y lo registra. Devuelve el estado: enviado, rechazado, sin_configurar o error.
 
     evento: clave estable del hecho (por ejemplo «falla-planilla:Tocopilla»). Los avisos del mismo hecho conservan el
     asunto y el hilo (Message-ID del primero, In-Reply-To/References en los siguientes)."""
-    asunto_final = asunto(tipo, tema)
+    asunto_final = asunto(tipo, tema, descripcion, folio)
     para = [x.strip() for x in para if x and x.strip()]
     clave = os.environ.get('PARTE_RESEND_API_KEY') or ''
     remitente = (_requiere_proyecto().get('correo') or {}).get('remitente') or ''

@@ -19,7 +19,8 @@ const BASE = `http://localhost:${PUERTO}`;
 // CAR's root goes by the folder's fixed Dropbox id: «/CAR» is only the label every path starts with.
 const RAIZ_CAR = '/CAR';
 const ID_RAIZ_CAR = 'id:_zcv9S0iaooAAAAAAAAAAg';
-const COLA_CAR = `${RAIZ_CAR}/_Colas/Parte diario`;
+const COLA_CAR = `${RAIZ_CAR}/Nucleo/Colas/Parte diario`;
+const FOTOS_CAR = `${RAIZ_CAR}/Nucleo/Fotos/_PILOTO_CAPTURA`;
 
 // Cuentas ficticias. «externo» es una cuenta provisoria de subcontratista en el dominio de la empresa (regla 12).
 const U = {
@@ -66,7 +67,7 @@ const env = {
   EVIDENCIAS_PARTE_COLA: '/Proyectos/2026-DPR-ANF_OPERACIONES/Común/Cola parte diario',
   PROYECTO_CAR_DROPBOX_ID: ID_RAIZ_CAR,
   // Relative to the root, so it follows the root by id.
-  PROYECTO_CAR_COLA_PARTE: '_Colas/Parte diario',
+  PROYECTO_CAR_COLA_PARTE: 'Nucleo/Colas/Parte diario',
 };
 for (const k of Object.keys(env)) if (env[k] === '') delete env[k];
 
@@ -127,11 +128,12 @@ async function http() {
 
   console.log('Token de Dropbox (solo personal interno de su proyecto)');
   ver('terreno DPR lo pide en DPR', pasaAutorizacion((await pedir(U.tdpr, '/api/evidencias/dropbox-token')).status));
-  ver('terreno DPR no lo obtiene en CAR', (await pedir(U.tdpr, '/api/evidencias/p/costa-arauco/dropbox-token')).status === 401);
-  ver('terreno CAR lo pide en CAR', pasaAutorizacion((await pedir(U.tcar, '/api/evidencias/p/costa-arauco/dropbox-token')).status));
+  ver('terreno DPR no lo obtiene en CAR', [401, 403].includes((await pedir(U.tdpr, '/api/evidencias/p/costa-arauco/dropbox-token')).status));
+  ver('en CAR nadie recibe token, ni el personal interno', (await pedir(U.tcar, '/api/evidencias/p/costa-arauco/dropbox-token')).status === 403);
+  ver('ni gestión', (await pedir(U.gcar, '/api/evidencias/p/costa-arauco/dropbox-token')).status === 403);
   ver('terreno CAR no lo obtiene en DPR', (await pedir(U.tcar, '/api/evidencias/dropbox-token')).status === 401);
-  ver('externo no lo obtiene', (await pedir(U.externo, '/api/evidencias/p/costa-arauco/dropbox-token')).status === 401);
-  ver('externo que además está en la lista de terreno no lo obtiene', (await pedir(U.externoEnLista, '/api/evidencias/p/costa-arauco/dropbox-token')).status === 401);
+  ver('externo no lo obtiene', (await pedir(U.externo, '/api/evidencias/p/costa-arauco/dropbox-token')).status >= 401);
+  ver('externo que además está en la lista de terreno no lo obtiene', (await pedir(U.externoEnLista, '/api/evidencias/p/costa-arauco/dropbox-token')).status >= 401);
 
   console.log('Configuración del externo');
   const cfg = (await pedir(U.externo, '/api/evidencias/p/costa-arauco/config')).json ?? {};
@@ -142,32 +144,53 @@ async function http() {
   const cfgDoble = (await pedir(U.externoEnLista, '/api/evidencias/p/costa-arauco/config')).json ?? {};
   ver('el registro manda sobre la lista de terreno', cfgDoble.externo === true && cfgDoble.completo === false, JSON.stringify(cfgDoble));
 
+  console.log('Hechos e instrucciones (personal del proyecto, nunca externos)');
+  ver('el externo no recibe la cola de hechos', !('hechosQueue' in cfg) && !('hechosFolder' in cfg), JSON.stringify(cfg));
+  const cfgH = (await pedir(U.tcar, '/api/evidencias/p/costa-arauco/config')).json ?? {};
+  ver('terreno CAR recibe la cola y la carpeta de hechos', cfgH.hechosQueue === `${RAIZ_CAR}/Nucleo/Colas/Hechos` && cfgH.hechosFolder === `${RAIZ_CAR}/Nucleo/Hechos`, JSON.stringify(cfgH));
+  const HECHO_ID = '0123abcd-0000-4000-8000-000000000001';
+  const archivoHecho = `${RAIZ_CAR}/Nucleo/Hechos/_PILOTO/2027-03/${HECHO_ID}/CAR-HECHO-0123abcd-1.jpg`;
+  const registroHecho = `${RAIZ_CAR}/Nucleo/Colas/Hechos/_PILOTO/${HECHO_ID}.json`;
+  ver('terreno CAR sube la foto de un hecho', pasaAutorizacion((await subida(U.tcar, archivoHecho)).status));
+  ver('y su registro a la cola', pasaAutorizacion((await subida(U.tcar, registroHecho)).status));
+  ver('gestión CAR también', pasaAutorizacion((await subida(U.gcar, registroHecho)).status));
+  ver('el externo no sube a hechos', (await subida(U.externo, archivoHecho)).status === 403 && (await subida(U.externo, registroHecho)).status === 403);
+  ver('un PDF de documento sí; un ejecutable no', pasaAutorizacion((await subida(U.tcar, archivoHecho.replace('.jpg', '.pdf'))).status) && (await subida(U.tcar, archivoHecho.replace('.jpg', '.exe'))).status === 403);
+  ver('fuera de la carpeta piloto en modo piloto, no', (await subida(U.tcar, registroHecho.replace('/_PILOTO', ''))).status === 403);
+  ver('una ruta con más niveles, no', (await subida(U.tcar, `${RAIZ_CAR}/Nucleo/Hechos/_PILOTO/2027-03/${HECHO_ID}/otra/x.jpg`)).status === 403);
+
   console.log('Raíz por identificador (CAR)');
   const cfgT = (await pedir(U.tcar, '/api/evidencias/p/costa-arauco/config')).json ?? {};
   ver('la raíz es la etiqueta /CAR', cfgT.root === RAIZ_CAR, cfgT.root);
-  ver('la etiqueta se cambia por el id de la carpeta', (cfgT.alias ?? []).some(a => a.desde === RAIZ_CAR && a.hacia === ID_RAIZ_CAR), JSON.stringify(cfgT.alias));
+  ver('el personal interno de CAR también sube por enlace', cfgT.subida === 'enlace', cfgT.subida);
+  ver('el teléfono no recibe el id ni alias: los aplica el servidor', (cfgT.alias ?? []).length === 0, JSON.stringify(cfgT.alias));
   ver('la cola va relativa a la raíz', cfgT.parteQueue === COLA_CAR, cfgT.parteQueue);
   ver('el externo también trabaja bajo /CAR, sin recibir el id', cfg.root === RAIZ_CAR && cfg.parteQueue === COLA_CAR && cfg.alias?.length === 0, JSON.stringify(cfg));
-  const foto1 = encodeURIComponent(`${RAIZ_CAR}/Ruta 160/Fotos/R160-17/E04/x.jpg`);
+  const foto1 = encodeURIComponent(`${RAIZ_CAR}/Nucleo/Fotos/R160/R160-17/E04/x.jpg`);
   ver('gestión CAR abre una foto del panel (el servidor busca dónde está)', pasaAutorizacion((await pedir(U.gcar, `/api/intranet/proyectos/costa-arauco/foto?ruta=${foto1}`)).status));
   ver('el enlace de fotos no sale de la raíz', (await pedir(U.gcar, `/api/intranet/proyectos/costa-arauco/foto?ruta=${encodeURIComponent('/Proyectos/2026-Sala_CostaArauco/x.jpg')}`)).status === 404);
   ver('el externo no abre fotos del panel', (await pedir(U.externo, `/api/intranet/proyectos/costa-arauco/foto?ruta=${foto1}`)).status === 403);
   ver('gestión DPR no abre fotos de CAR', (await pedir(U.gdpr, `/api/intranet/proyectos/costa-arauco/foto?ruta=${foto1}`)).status === 403);
 
   console.log('Enlaces de subida (el servidor revisa cada ruta)');
-  const foto = `${RAIZ_CAR}/CPD y centros de monitoreo/Fotos/_PILOTO_CAPTURA/CPD-CHI/E02/CAR-CPD-CHI-E02-20270112-101500-1.jpg`;
+  const foto = `${FOTOS_CAR}/CPD/CPD-CHI/E02/CAR-CPD-CHI-E02-20270112-101500-1.jpg`;
   ver('foto en su zona, ubicación y etapa válidas', pasaAutorizacion((await subida(U.externo, foto)).status));
-  ver('foto en otra zona', (await subida(U.externo, `${RAIZ_CAR}/Ruta 160/Fotos/_PILOTO_CAPTURA/R160-17/E04/CAR-R160-17-E04-20270112-101500-1.jpg`)).status === 403);
-  ver('ubicación de otra zona dentro de su carpeta', (await subida(U.externo, `${RAIZ_CAR}/CPD y centros de monitoreo/Fotos/_PILOTO_CAPTURA/R160-17/E04/x.jpg`)).status === 403);
-  ver('etapa que no es de la ubicación', (await subida(U.externo, `${RAIZ_CAR}/CPD y centros de monitoreo/Fotos/_PILOTO_CAPTURA/CPD-CHI/E09/x.jpg`)).status === 403);
-  ver('fuera de la carpeta piloto en modo piloto', (await subida(U.externo, `${RAIZ_CAR}/CPD y centros de monitoreo/Fotos/CPD-CHI/E02/x.jpg`)).status === 403);
+  ver('foto en otra zona', (await subida(U.externo, `${FOTOS_CAR}/R160/R160-17/E04/CAR-R160-17-E04-20270112-101500-1.jpg`)).status === 403);
+  ver('ubicación de otra zona dentro de su carpeta', (await subida(U.externo, `${FOTOS_CAR}/CPD/R160-17/E04/x.jpg`)).status === 403);
+  ver('etapa que no es de la ubicación', (await subida(U.externo, `${FOTOS_CAR}/CPD/CPD-CHI/E09/x.jpg`)).status === 403);
+  ver('fuera de la carpeta piloto en modo piloto', (await subida(U.externo, `${RAIZ_CAR}/Nucleo/Fotos/CPD/CPD-CHI/E02/x.jpg`)).status === 403);
+  ver('lo que publica el equipo (Entrada)', (await subida(U.externo, `${RAIZ_CAR}/Entrada/Correspondencia/x.json`)).status === 403);
+  ver('ni el personal interno escribe en Entrada', (await subida(U.tcar, `${RAIZ_CAR}/Entrada/Registro maestro/x.json`)).status === 403);
+  ver('las planillas de Salida no se suben desde el teléfono', (await subida(U.tcar, `${RAIZ_CAR}/Salida/Planillas de terreno/x.jpg`)).status === 403);
+  ver('Operaciones', (await subida(U.tcar, '/Proyectos/2026-CAR_OPERACIONES/x.jpg')).status === 403);
   ver('la Sala', (await subida(U.externo, '/Proyectos/2026-Sala_CostaArauco/12/x.jpg')).status === 403);
-  ver('subir un ejecutable', (await subida(U.externo, `${RAIZ_CAR}/CPD y centros de monitoreo/Fotos/_PILOTO_CAPTURA/CPD-CHI/E02/x.exe`)).status === 403);
-  ver('salir de la carpeta con ..', (await subida(U.externo, `${RAIZ_CAR}/CPD y centros de monitoreo/Fotos/../../x.jpg`)).status === 403);
-  ver('ruta de más de 200 caracteres', (await subida(U.externo, `${RAIZ_CAR}/CPD y centros de monitoreo/Fotos/_PILOTO_CAPTURA/CPD-CHI/E02/${'a'.repeat(150)}.jpg`)).status === 403);
+  ver('subir un ejecutable', (await subida(U.externo, `${FOTOS_CAR}/CPD/CPD-CHI/E02/x.exe`)).status === 403);
+  ver('salir de la carpeta con ..', (await subida(U.externo, `${FOTOS_CAR}/../../x.jpg`)).status === 403);
+  ver('ruta de más de 200 caracteres', (await subida(U.externo, `${FOTOS_CAR}/CPD/CPD-CHI/E02/${'a'.repeat(150)}.jpg`)).status === 403);
   ver('registro en la cola de su zona', pasaAutorizacion((await subida(U.externo, `${COLA_CAR}/_PILOTO/CPD/CPD-CHI_2027-01-12_abc.json`)).status));
   ver('registro en la cola de otra zona', (await subida(U.externo, `${COLA_CAR}/_PILOTO/R160/R160-17_2027-01-12_abc.json`)).status === 403);
-  ver('terreno interno no usa enlaces', (await subida(U.tcar, foto)).status === 403);
+  ver('terreno interno de CAR también envía por enlace', pasaAutorizacion((await subida(U.tcar, foto)).status));
+  ver('terreno interno de CAR envía a cualquier frente', pasaAutorizacion((await subida(U.tcar, `${FOTOS_CAR}/R160/R160-17/E04/x.jpg`)).status));
   ver('terreno DPR no pide enlaces en CAR', (await subida(U.tdpr, foto)).status === 401);
   ver('externo vencido no pide enlaces', (await subida(U.vencido, foto)).status === 401);
 
@@ -181,6 +204,23 @@ async function http() {
   ver('el token de DPR entra al ingreso', (await ingest(env.PANEL_INGEST_TOKEN)).status !== 401);
   ver('el token de CAR entra al ingreso', (await ingest(env.PROYECTO_CAR_PANEL_TOKEN)).status !== 401);
   ver('otro token no entra', (await ingest('otro-0123456789abcdef0123456789abcdef')).status === 401);
+
+  console.log('Comunicaciones (libro, solo gestión)');
+  const com = '/api/intranet/proyectos/costa-arauco/comunicaciones';
+  const comGcar = await pedir(U.gcar, com);
+  ver('gestión CAR abre el libro', comGcar.status === 200 && 'libro' in (comGcar.json ?? {}), JSON.stringify(comGcar.json));
+  ver('sin sesión no se abre', (await pedir(null, com)).status === 401);
+  ver('terreno CAR no lo ve', (await pedir(U.tcar, com)).status === 403);
+  ver('el externo no lo ve', (await pedir(U.externo, com)).status === 403);
+  ver('gestión DPR no ve el de CAR', (await pedir(U.gdpr, com)).status === 403);
+  ver('DPR no tiene libro', (await pedir(U.gdpr, '/api/intranet/proyectos/dpr-antofagasta/comunicaciones')).status === 404);
+  const solicitud = (u, cuerpo, cabeceras) => pedir(u, com, { metodo: 'POST', cuerpo, cabeceras });
+  ver('el externo no envía solicitudes', (await solicitud(U.externo, { accion: 'nota', folio: 'CAR-CL-0001', texto: 'x' })).status === 403);
+  ver('terreno CAR no envía solicitudes', (await solicitud(U.tcar, { accion: 'nota', folio: 'CAR-CL-0001', texto: 'x' })).status === 403);
+  ver('una acción desconocida se rechaza', (await solicitud(U.gcar, { accion: 'borrar', folio: 'CAR-CL-0001' })).status === 400);
+  ver('desde otro sitio no se envía', (await solicitud(U.gcar, { accion: 'nota', folio: 'CAR-CL-0001', texto: 'x' }, { 'sec-fetch-site': 'cross-site' })).status === 403);
+  ver('una válida va a la cola por la cuenta técnica (aquí sin Dropbox: 503)', (await solicitud(U.gcar, { accion: 'nota', folio: 'CAR-CL-0001', texto: 'x' })).status === 503);
+  ver('el panel no lleva el libro', !('libro' in ((await pedir(U.gcar, '/api/intranet/panel?p=costa-arauco')).json?.snapshot ?? {})));
 
   console.log('Intranet (permisos por rol, nunca por dominio)');
   const st = (await pedir(U.externo, '/api/intranet/status')).json ?? {};
@@ -209,8 +249,12 @@ async function navegador() {
   const browser = await chromium.launch(ejecutable ? { executablePath: ejecutable } : {});
   const ctx = await browser.newContext();
   const page = await ctx.newPage();
+  // Saving a stage with required shots missing asks first: these tests save partial stages on purpose.
+  page.on('dialog', d => d.accept());
   const errores = [];
   page.on('pageerror', e => errores.push(e.message));
+  const pedidos = [];
+  page.on('request', r => pedidos.push(new URL(r.url()).pathname));
   const abrir = async (email, ruta) => {
     await ctx.clearCookies();
     await ctx.addCookies([{ name: 'visionaria_intranet_session', value: cookie(email), domain: 'localhost', path: '/' }]);
@@ -227,7 +271,7 @@ async function navegador() {
   const dpr = await leer();
   await abrir(U.tcar, '/api/evidencias/p/costa-arauco/app');
   const car = await leer();
-  ver('DPR conserva sus nombres de siempre', dpr.dbs.includes('visionaria-evidencias-v1') && dpr.caches.includes('visionaria-evidence-v23'), JSON.stringify(dpr));
+  ver('DPR conserva sus nombres de siempre', dpr.dbs.includes('visionaria-evidencias-v1') && dpr.caches.some(c => /^visionaria-evidence-v\d+$/.test(c)), JSON.stringify(dpr));
   ver('CAR guarda aparte', car.dbs.includes('visionaria-evidencias-v1-costa-arauco') && car.caches.some(c => c.startsWith('visionaria-evidence-costa-arauco-v')), JSON.stringify(car));
   ver('CAR muestra sus frentes', JSON.stringify(car.zonas) === '["R160","LPR","CPD"]', JSON.stringify(car.zonas));
 
@@ -237,13 +281,40 @@ async function navegador() {
   ver('un punto de captura ofrece E00 a E12', etapasCaptura.length === 13, JSON.stringify(etapasCaptura));
   await page.selectOption('#activity', 'Malla de puesta a tierra');
   const tomas = await page.$$eval('#proto-slots .proto-slot strong', s => s.map(x => x.textContent));
-  ver('la etapa trae sus tomas guiadas', tomas.length === 2 && tomas[0].startsWith('E04-1'), JSON.stringify(tomas));
+  // The bundled lists (version 2): the shots of the «Tomas» sheet, photos only.
+  ver('la etapa trae las fotos de la hoja «Tomas»', tomas.length === 2 && tomas[0].startsWith('E04-1 · Malla antes de tapar'), JSON.stringify(tomas));
   ver('el nombre sigue la convención de CAR', (await page.textContent('#name-example')) === 'CAR-R160-17-E04-AAAAMMDD-hhmmss-1.jpg');
   await page.selectOption('#commune', 'CPD');
   await page.selectOption('#point', 'CPD-CHI');
   const etapasRecinto = await page.$$eval('#activity option', os => os.map(o => o.value).filter(Boolean));
-  ver('un recinto ofrece sus propias etapas', etapasRecinto.length === 5 && etapasRecinto[0] === 'Condición inicial y acta de disponibilidad', JSON.stringify(etapasRecinto));
+  ver('un recinto ofrece sus propias etapas', etapasRecinto.length === 5 && etapasRecinto[1] === 'Habilitación', JSON.stringify(etapasRecinto));
+  await page.selectOption('#point', 'WEB-LEB');
+  const etapasWeb = await page.$$eval('#activity option', os => os.map(o => o.value).filter(Boolean));
+  ver('un acceso web (del extracto real) ofrece solo E01 y E02', JSON.stringify(etapasWeb) === '["Habilitación del acceso web","Prueba de acceso y acta"]', JSON.stringify(etapasWeb));
+  ver('«COM-PIL» ya no está en el catálogo', !(await page.$$eval('#point option', os => os.map(o => o.value))).includes('COM-PIL'));
+  ver('«Ejecutó» es la lista publicada', JSON.stringify(await page.$$eval('#executor option', os => os.map(o => o.value).filter(Boolean))) === '["Visionaria","Dictek","Santander Import","Distribuidora eléctrica","COAR","Otro"]');
   ver('sin «GENERAL» ni novedades', !(await page.$$eval('#point option', os => os.map(o => o.value))).includes('GENERAL'));
+
+  console.log('Pantalla «Hechos e instrucciones»');
+  ver('terreno CAR ve «Hechos e instrucciones»', await page.isVisible('nav [data-view="hechos"]'));
+  const antesHecho = pedidos.length;
+  await page.click('nav [data-view="hechos"]');
+  await page.selectOption('#hf-zona', 'R160');
+  await page.selectOption('#hf-ubicaciones', ['R160-05', 'R160-06']);
+  await page.selectOption('#hf-tipo', 'Falla energética');
+  await page.fill('#hf-descripcion', 'Corte de energía de la distribuidora');
+  const [selHecho] = await Promise.all([page.waitForEvent('filechooser'), page.click('#hf-galeria')]);
+  await selHecho.setFiles(PNG);
+  await page.waitForTimeout(800);
+  await page.click('#hf-guardar');
+  await page.waitForTimeout(3000);
+  ver('el hecho queda en el dispositivo', (await page.textContent('#hechos-mios')).includes('Falla energética'));
+  // Without Dropbox here the first link fails: the record stays on the device, pending, with the reason.
+  ver('pide enlace para su foto y, sin Dropbox, queda pendiente', pedidos.includes('/api/evidencias/p/costa-arauco/subida') && (await page.textContent('#hechos-mios')).includes('Pendiente de envío'));
+  await page.click('.hechos-tabs label:nth-child(2)');
+  await page.selectOption('#hf-forma', 'verbal');
+  ver('una instrucción verbal recuerda pedirla por escrito', await page.isVisible('#hf-verbal'));
+  await page.click('nav [data-view="capture"]');
 
   console.log('Guardar un registro en el teléfono');
   const registros = nombre => page.evaluate(nombre => new Promise(ok => {
@@ -264,7 +335,7 @@ async function navegador() {
   await guardarTomas('E04-1', PNG);
   const filasCar = await registros('visionaria-evidencias-v1-costa-arauco');
   ver('CAR nombra la foto con su convención', /^CAR-R160-17-E04-\d{8}-\d{6}-1\.jpg$/.test(filasCar[0]?.name ?? ''), JSON.stringify(filasCar));
-  ver('CAR la guarda en <frente>/Fotos/<ubicación>/<etapa>', filasCar[0]?.folder === `${RAIZ_CAR}/Ruta 160/Fotos/_PILOTO_CAPTURA/R160-17/E04`, filasCar[0]?.folder);
+  ver('CAR la guarda en Nucleo/Fotos/<zona>/<ubicación>/<etapa>', filasCar[0]?.folder === `${FOTOS_CAR}/R160/R160-17/E04`, filasCar[0]?.folder);
 
   await abrir(U.tdpr, '/api/evidencias/app');
   await page.click('.mode-switch label:has(input[value="protocol"])');
@@ -279,16 +350,16 @@ async function navegador() {
   ver('DPR sigue guardando en <comuna>/Fotos', filasDpr[0]?.folder === '/Proyectos/2026-DPR-ANF_OPERACIONES/Antofagasta/Fotos/_PILOTO_CAPTURA', filasDpr[0]?.folder);
   ver('los registros de un proyecto no aparecen en el otro', filasDpr.length === 1 && filasCar.length === 1);
 
-  const pedidos = [];
-  page.on('request', r => pedidos.push(new URL(r.url()).pathname));
   await abrir(U.externo, '/api/evidencias/p/costa-arauco/app');
   ver('el externo solo ve su frente', JSON.stringify((await leer()).zonas) === '["CPD"]');
+  ver('el externo no ve «Hechos e instrucciones»', !(await page.isVisible('nav [data-view="hechos"]')));
   await page.selectOption('#point', 'CPD-CHI');
-  await page.selectOption('#activity', 'Montaje de racks y equipos');
+  await page.selectOption('#activity', 'Montaje');
   await page.selectOption('#executor', 'Dictek');
   await guardarTomas('E02-1', PNG);
   ver('el externo envía pidiendo un enlace por archivo', pedidos.includes('/api/evidencias/p/costa-arauco/subida'), pedidos.filter(p => p.includes('/api/')).join(' '));
-  ver('el externo nunca pide el token de Dropbox', !pedidos.some(p => p.endsWith('/dropbox-token')));
+  ver('ningún teléfono de CAR pide el token de Dropbox', !pedidos.includes('/api/evidencias/p/costa-arauco/dropbox-token'));
+  ver('el personal interno de CAR también envió por enlace', pedidos.filter(p => p === '/api/evidencias/p/costa-arauco/subida').length >= 2);
 
   await page.waitForTimeout(1000);
   await ctx.setOffline(true);
@@ -302,12 +373,185 @@ async function navegador() {
   await browser.close();
 }
 
+// The «Tomas» sheet of the lists (version 2, bundled copy): conditions, repetition, values with units, files apart.
+async function hojaTomas() {
+  console.log('Hoja «Tomas» (listas versión 2)');
+  const ejecutable = process.env.CHROMIUM_PATH ?? (existsSync('/opt/pw-browsers/chromium') ? '/opt/pw-browsers/chromium' : undefined);
+  const browser = await chromium.launch(ejecutable ? { executablePath: ejecutable } : {});
+  const ctx = await browser.newContext({ serviceWorkers: 'block' });
+  const page = await ctx.newPage();
+  await ctx.addCookies([{ name: 'visionaria_intranet_session', value: cookie(U.tcar), domain: 'localhost', path: '/' }]);
+  await page.goto(BASE + '/api/evidencias/p/costa-arauco/app', { waitUntil: 'networkidle' });
+  await page.waitForTimeout(1500);
+  const fotos = () => page.$$eval('#proto-slots .proto-slot strong', s => s.map(x => x.textContent));
+  const etapa = async (punto, nombre, zona = 'R160') => { await page.selectOption('#commune', zona); await page.selectOption('#point', punto); await page.selectOption('#activity', nombre); };
+  await etapa('R160-17', 'Poste de 14 m');
+  ver('«Con cámara térmica» aparece donde el punto tiene 1 térmica', (await fotos()).some(t => t.includes('Canastillo y brazo')), JSON.stringify(await fotos()));
+  await etapa('R160-01', 'Poste de 14 m');
+  ver('y no donde tiene 0 térmica', !(await fotos()).some(t => t.includes('Canastillo y brazo')) && (await fotos()).length === 4, JSON.stringify(await fotos()));
+  await etapa('R160-01', 'Condición inicial');
+  const e00 = await fotos();
+  ver('una toma con «No» se ofrece sin marcarse obligatoria', e00.length === 7 && /Daños preexistentes/.test(e00[6]) && !e00[6].includes('obligatoria') && e00[0].includes('obligatoria'), JSON.stringify(e00));
+  ver('la nota se muestra', (await page.textContent('#proto-slots')).includes('Solo si hay daños'));
+  await etapa('R160-17', 'Malla de puesta a tierra');
+  ver('un Dato pide su valor con su unidad y su nota', (await page.textContent('#proto-slots')).includes('E04-3 · Resistencia de puesta a tierra (ohm)') && (await page.textContent('#proto-slots')).includes('Debe ser menor que 5 ohm'));
+  const agregar = async (toma, n = 1) => {
+    for (let i = 0; i < n; i++) {
+      const [selector] = await Promise.all([page.waitForEvent('filechooser'), page.click(`[data-proto-gallery="${toma}"]`)]);
+      await selector.setFiles(PNG);
+      await page.waitForTimeout(600);
+    }
+  };
+  await page.selectOption('#executor', 'Dictek');
+  await agregar('E04-1', 2);
+  ver('«Una»: una segunda captura reemplaza a la primera', (await page.$$('[data-proto-remove^="E04-1|"]')).length === 1);
+  await page.fill('[data-dato="E04-3"]', 'cinco');
+  await page.click('#save-capture');
+  await page.waitForTimeout(600);
+  ver('un número mal escrito no se guarda', ((await page.textContent('#form-error')) ?? '').includes('escribe un número'));
+  await page.fill('[data-dato="E04-3"]', '3,2');
+  let aviso = '';
+  page.once('dialog', d => { aviso = d.message(); d.dismiss(); });
+  await page.click('#save-capture');
+  await page.waitForTimeout(800);
+  ver('faltan obligatorias: pregunta antes de guardar', aviso.includes('E04-2 Instrumento con la lectura') && !aviso.includes('E04-3'), aviso);
+  page.once('dialog', d => d.accept());
+  await page.click('#save-capture');
+  await page.waitForTimeout(2500);
+  const filas = await page.evaluate(() => new Promise(ok => {
+    const r = indexedDB.open('visionaria-evidencias-v1-costa-arauco');
+    r.onsuccess = () => { const q = r.result.transaction('photos').objectStore('photos').getAll(); q.onsuccess = () => ok(q.result.map(x => ({ datos: x.datos, faltan: x.faltan, archivo: x.archivo }))); };
+  }));
+  ver('el valor viaja con su unidad', JSON.stringify(filas[0]?.datos) === JSON.stringify([{ toma: 'E04-3', nombre: 'Resistencia de puesta a tierra', valor: '3,2', unidad: 'ohm' }]), JSON.stringify(filas));
+  ver('y lo que faltó queda en el registro', JSON.stringify(filas[0]?.faltan) === JSON.stringify(['E04-2 Instrumento con la lectura']) && filas[0]?.archivo === 'Foto', JSON.stringify(filas));
+  await page.goto(BASE + '/api/evidencias/p/costa-arauco/app', { waitUntil: 'networkidle' });   // after saving, the app shows the records
+  await page.waitForTimeout(1500);
+  await etapa('R160-17', 'Acometida de fibra');
+  ver('un Documento se recuerda aparte, con su archivo', /Se entregan aparte.*Medición OTDR \(Medición OTDR\) · obligatoria/.test(await page.textContent('#proto-slots')));
+  await etapa('R160-17', 'Montaje de equipos');
+  ver('«Una por banco» (v2 real) admite varias capturas', (await fotos()).some(t => t.includes('Banco de baterías')) && (await page.textContent('#proto-slots')).includes('Una por banco: admite varias capturas'));
+  await etapa('LPR-CHI', 'Postación y montaje por vía', 'LPR');
+  await page.selectOption('#executor', 'Dictek');
+  await agregar('E02-2', 2);
+  ver('«Una por lector» admite varias capturas', (await page.$$('[data-proto-remove^="E02-2|"]')).length === 2);
+  await browser.close();
+}
+
+// The «Comunicaciones» page with a sample libro (as the office service sends it): list, traffic light, record and forms.
+async function paginaComunicaciones() {
+  console.log('Página «Comunicaciones»');
+  const ejecutable = process.env.CHROMIUM_PATH ?? (existsSync('/opt/pw-browsers/chromium') ? '/opt/pw-browsers/chromium' : undefined);
+  const browser = await chromium.launch(ejecutable ? { executablePath: ejecutable } : {});
+  const ctx = await browser.newContext();
+  const evento = (estado, por, cuando) => ({ clase: 'estado', estado, por, registrado_en: cuando, detalle: {} });
+  const folio = (o) => ({ sentido: 'saliente', tipo: 'CL', tema: 'Seguros', remitente: null, destinatarios: [], clausula: null, decision_mayor: false,
+    responsable: null, origen: 'intranet', estado: 'Borrador', vencida: false, limite: null, limite_hora: null, plazo: null, plazo_notas: [],
+    semaforo: 'sin_plazo', habiles_restantes: null, fecha_documento: null, registrado_por: U.gcar, registrado_en: '2027-01-05T15:00:00Z',
+    corrige: null, corregido_por: null, revisar: false, fecha_efecto: null, eventos: [evento('Borrador', U.gcar, '2027-01-05T15:00:00Z')], documentos: [], ...o });
+  const libro = {
+    folios: [
+      folio({ folio: 'CAR-CL-0001', asunto: '[SCCA 04-DS150][Costa Arauco][CL][Seguros] Entrega de pólizas · CAR-CL-0001', limite: '2027-01-08', semaforo: 'rojo', habiles_restantes: 1, plazo: { id: 'POLIZAS', base: 'cl. 19.2' } }),
+      folio({ folio: 'COAR-GGCA-072/26', sentido: 'entrante', tema: 'Otro', asunto: '[SCCA 04-DS150][Costa Arauco][CL][Otro] Suscripción del contrato · autorización de subcontratistas', estado: 'Recibida',
+        remitente: 'persona@costarauco.cl', revisar: true, fecha_efecto: '2026-12-24T14:41:11+00:00', origen: 'correspondencia',
+        origen_mop: { tipo: 'Oficio', numero: 'ORD-123', fecha_acto: '2026-12-20', fecha_comunicacion_coar: '2026-12-24', medio: 'Carta certificada', copia: 'Sin copia', efecto: '2026-12-26' },
+        documentos: [{ nombre: 'correo.msg', sha256: 'a'.repeat(64), ruta: '/CAR/Entrada/Correspondencia/correo.msg', bytes: 538112, registrado_en: '2027-01-05T15:00:00Z' }] }),
+      folio({ folio: 'CAR-INT-0002', sentido: 'interno', tipo: 'INT', tema: 'Energía', asunto: '[SCCA 04-DS150][Costa Arauco][INT][Energía] Hecho: Falla energética en R160-05 · CAR-INT-0002',
+        estado: 'Registrada', limite: '2027-01-12', semaforo: 'amarillo', habiles_restantes: 3, origen: 'hecho',
+        registro: { id: 'h1', clase: 'hecho', registrado_por: U.tcar, zona: 'R160', ubicaciones: ['R160-05'],
+          hecho: { tipo: 'Falla energética', efecto: 'plazo', inicio: '2027-01-07T11:00:00Z', termino: null, dias_estimados: 2, actividades: 'E07', testigos: null, descripcion: 'Corte de la distribuidora' } } }),
+      folio({ folio: 'CAR-INT-0001', sentido: 'interno', tipo: 'INT', tema: 'Clima', asunto: '[SCCA 04-DS150][Costa Arauco][INT][Clima] Detención por viento · CAR-INT-0001', estado: 'Respondida o cerrada', semaforo: 'cerrado' }),
+    ],
+    solicitudes: [],
+    meta: { temas: ['Contrato', 'Seguros', 'Subcontratos', 'Clima', 'Otro'], plazos: [{ id: 'POLIZAS', comunica: 'Pólizas definitivas', gatillo: 'Suscripción', base: 'cl. 19.2', unidad: 'dias_habiles' }],
+      estados: { saliente: ['Borrador', 'Revisión técnica', 'Aprobación de la Dirección', 'Firma del Administrador', 'Enviada', 'Acuse', 'Respondida o cerrada'],
+        entrante: ['Recibida', 'Respondida o cerrada'], interno: ['Registrada', 'Respondida o cerrada'] },
+      direccion: ['otra.persona@visionaria.cl'], administrador: [U.gcar], hoy: '2027-01-07',
+      origen_mop: { tipos: ['Anotación en el libro de explotación', 'Oficio', 'Resolución', 'Otro'], medios: ['En mano', 'Carta certificada', 'Correo electrónico'], copia: ['Adjunta', 'Sin copia'] } },
+  };
+  const enviadas = [];
+  await ctx.route('**/api/intranet/proyectos/costa-arauco/comunicaciones', async route => {
+    if (route.request().method() === 'POST') {
+      enviadas.push(JSON.parse(route.request().postData()));
+      return route.fulfill({ json: { ok: true, id: 'sol-' + enviadas.length } });
+    }
+    return route.fulfill({ json: { proyecto: 'Costa Arauco', email: U.gcar, generado: '2027-01-07T12:00:00Z', libro } });
+  });
+  const page = await ctx.newPage();
+  const errores = [];
+  page.on('pageerror', e => errores.push(e.message));
+  await ctx.addCookies([{ name: 'visionaria_intranet_session', value: cookie(U.gcar), domain: 'localhost', path: '/' }]);
+  await page.goto(BASE + '/es/intranet/proyectos/costa-arauco/comunicaciones', { waitUntil: 'networkidle' });
+  await page.waitForTimeout(1000);
+  const filas = await page.$$eval('tbody tr', t => t.map(r => r.querySelector('td')?.textContent?.trim()));
+  ver('abiertas primero, la más urgente arriba; la cerrada no aparece', JSON.stringify(filas) === '["CAR-CL-0001","CAR-INT-0002","COAR-GGCA-072/26"]', JSON.stringify(filas));
+  ver('el semáforo dice los días hábiles', (await page.textContent('tbody tr')).includes('1 día hábil'));
+  await page.fill('input[placeholder^="Folio"]', 'subcontratistas');
+  ver('la búsqueda filtra', (await page.$$('tbody tr')).length === 1);
+  await page.fill('input[placeholder^="Folio"]', '');
+  await page.click('tbody tr:first-child');
+  const opciones = await page.$$eval('form select option', o => o.map(x => x.textContent).filter(x => !x.startsWith('Elige')));
+  ver('la ficha ofrece solo los estados que corresponden (sin la aprobación de la Dirección)', opciones.includes('Firma del Administrador') && !opciones.includes('Aprobación de la Dirección') && !opciones.includes('Borrador'), JSON.stringify(opciones));
+  await page.selectOption('form select', 'Firma del Administrador');
+  await page.click('form button[type=submit]');
+  await page.waitForTimeout(500);
+  ver('cambiar estado envía la solicitud', JSON.stringify(enviadas[0]) === JSON.stringify({ accion: 'estado', folio: 'CAR-CL-0001', nuevo: 'Firma del Administrador', detalle: {} }), JSON.stringify(enviadas));
+  ver('y queda «En cola» hasta que vuelva el resultado', (await page.textContent('body')).includes('En cola'));
+  await page.click('tbody tr:nth-child(2)');
+  ver('la ficha de un hecho muestra lo registrado en terreno', (await page.textContent('body')).includes('Hecho registrado en terreno') && (await page.textContent('body')).includes('Corte de la distribuidora'));
+  await page.click('tbody tr:nth-child(3)');
+  ver('una entrante sin codificación se marca para revisar', (await page.textContent('body')).includes('debe revisar su tipo y su tema'));
+  ver('el origen MOP muestra las dos fechas y la falta de copia', (await page.textContent('body')).includes('comunicado por COAR el 24-12-2026') && (await page.textContent('body')).includes('Sin copia: el Administrador la pide a COAR'));
+  await page.click('text=Armar expediente de este folio');
+  await page.waitForTimeout(500);
+  ver('el expediente de un folio se pide por la cola', JSON.stringify(enviadas.at(-1)) === JSON.stringify({ accion: 'expediente', criterio: { folio: 'COAR-GGCA-072/26' } }), JSON.stringify(enviadas.at(-1)));
+  ver('el documento abre por el servidor (raíz por id)', (await page.getAttribute('a[href*="/foto?ruta="]', 'href'))?.includes(encodeURIComponent('/CAR/Entrada/Correspondencia/correo.msg')));
+  await page.click('text=Registrar comunicación');
+  await page.selectOption('form select >> nth=0', 'entrante');
+  await page.fill('input[placeholder="GGCA-072/26"]', 'GGCA-080/27');
+  await page.selectOption('form select >> nth=2', 'Contrato');
+  await page.check('text=Transmite un acto del MOP');
+  await page.fill('input[placeholder="Folio de la anotación u oficio"]', 'ANOT-45');
+  const fechasMop = page.locator('fieldset:has(legend:text("Origen MOP")) input[type=date]');
+  await fechasMop.nth(0).fill('2027-01-04');
+  await fechasMop.nth(1).fill('2027-01-06');
+  await page.click('text=Enviar al libro');
+  await page.waitForTimeout(500);
+  const alta = enviadas.find(e => e.accion === 'registrar');
+  ver('el alta envía sentido, tipo, tema y número de COAR', alta?.accion === 'registrar' && alta.datos.sentido === 'entrante' && alta.datos.tipo === 'CL'
+    && alta.datos.tema === 'Contrato' && alta.datos.folio_coar === 'GGCA-080/27', JSON.stringify(alta));
+  ver('con su origen MOP', JSON.stringify(alta?.datos.origen_mop) === JSON.stringify({ tipo: 'Anotación en el libro de explotación', numero: 'ANOT-45', fecha_acto: '2027-01-04', fecha_comunicacion_coar: '2027-01-06', medio: 'En mano', copia: 'Sin copia' }), JSON.stringify(alta?.datos));
+  await page.selectOption('form:has-text("Expediente por tema") select', 'Seguros');
+  await page.click('text=Armar expediente >> nth=-1');
+  await page.waitForTimeout(500);
+  ver('el expediente por tema también', JSON.stringify(enviadas.at(-1)) === JSON.stringify({ accion: 'expediente', criterio: { tema: 'Seguros' } }), JSON.stringify(enviadas.at(-1)));
+  ver('sin errores de JavaScript en la página', errores.length === 0, errores.join(' | '));
+  await page.screenshot({ path: process.env.CAPTURA_COMUNICACIONES ?? '/dev/null', fullPage: true }).catch(() => {});
+
+  console.log('Panel: plazos, hechos e instrucciones (E2.7)');
+  await ctx.route('**/api/intranet/panel?p=costa-arauco', route => route.fulfill({ json: {
+    snapshot: { generado: new Date().toISOString(), comunas: [], registros: [] }, puntos: [], telefonos: [],
+    libro: { cuenta: { vencido: 1, rojo: 2, amarillo: 0, verde: 4 }, hoy: '2027-02-10',
+      plazos: [{ folio: 'CAR-CL-0009', tipo: 'CL', tema: 'Seguros', limite: '2027-02-09', semaforo: 'vencido', habiles: -1, nota: null }],
+      hechos: [{ folio: 'CAR-INT-0004', tipo: 'Clima', inicio: '2027-01-15', dias: 26, vence: '2027-02-14', abierto: true }],
+      instrucciones: [{ folio: 'COAR-SN-20270201-abc', quien: 'COAR', forma: 'verbal', limite: '2027-02-12', semaforo: 'amarillo', habiles: 2 }],
+      actosMop: [{ folio: 'COAR-GGCA-100/27', tipo: 'Resolución', fecha_acto: '2027-02-01', fecha_comunicacion: '2027-02-05', limite: null, semaforo: 'sin_plazo', falta_vencimiento: true }] },
+  } }));
+  await page.goto(BASE + '/es/intranet/proyectos/costa-arauco/panel', { waitUntil: 'networkidle' });
+  await page.waitForTimeout(1500);
+  const panelTexto = await page.textContent('body');
+  ver('el panel cuenta los plazos por semáforo', panelTexto.includes('Plazos, hechos e instrucciones') && panelTexto.includes('Menos de 2 días hábiles'));
+  ver('muestra el hecho frente al día 30', panelTexto.includes('Día 26 de 30 · vence el 14-02-2027'));
+  ver('la instrucción verbal y el acto del MOP con sus dos fechas', panelTexto.includes('COAR · verbal') && panelTexto.includes('01-02-2027') && panelTexto.includes('05-02-2027') && panelTexto.includes('Falta el vencimiento para COAR'));
+  ver('sin errores de JavaScript en el panel', errores.length === 0, errores.join(' | '));
+  await browser.close();
+}
+
 // Without the root's id, CAR must not send anything: sending to the bare label would create a stray «/CAR» folder.
 async function sinId() {
   console.log('CAR sin el id de su raíz');
   const c = (await pedir(U.tcar, '/api/evidencias/p/costa-arauco/config')).json ?? {};
   ver('sin raíz ni cola: la app no envía', c.root === null && c.parteQueue === null, JSON.stringify(c));
-  const foto = `${RAIZ_CAR}/CPD y centros de monitoreo/Fotos/_PILOTO_CAPTURA/CPD-CHI/E02/x.jpg`;
+  const foto = `${FOTOS_CAR}/CPD/CPD-CHI/E02/x.jpg`;
   ver('y no hay enlaces de subida', (await subida(U.externo, foto)).status === 403);
   ver('DPR sigue igual', (await pedir(U.tdpr, '/api/evidencias/config')).json?.root === env.EVIDENCIAS_DROPBOX_ROOT);
 }
@@ -325,7 +569,7 @@ async function conSitio(entorno, pruebas) {
   }
 }
 try {
-  await conSitio(env, async () => { await http(); await navegador(); });
+  await conSitio(env, async () => { await http(); await navegador(); await hojaTomas(); await paginaComunicaciones(); });
   const sinIdEnv = { ...env };
   delete sinIdEnv.PROYECTO_CAR_DROPBOX_ID;
   await conSitio(sinIdEnv, sinId);

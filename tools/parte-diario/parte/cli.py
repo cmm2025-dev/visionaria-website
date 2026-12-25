@@ -13,6 +13,9 @@
   parte levantamiento [--forzar COD ...]  una pasada del levantamiento (DEC-020 y vía rápida); --forzar reescribe filas cambiadas a mano
   parte fibra [--forzar COD ...]          una pasada del levantamiento de fibra (ruta y apoyos); --forzar igual que arriba
   parte reenlazar --desde R --hacia R [--aplicar]  tras renombrar una carpeta en Dropbox, actualiza rutas y enlaces a fotos
+  parte entrada                     lee lo que publica el equipo en Entrada y lo publica en el Núcleo para la app
+  parte libro                       una pasada del libro de comunicaciones: solicitudes, «Vencida» y alertas de plazo
+  parte libro-verificar             recalcula las huellas del libro y revisa que la numeración no tenga huecos
 """
 import argparse
 import datetime
@@ -95,6 +98,9 @@ def main(argv=None):
     p.add_argument('--forzar', nargs='*', default=[], metavar='CODIGO')
     p = sub.add_parser('fibra')
     p.add_argument('--forzar', nargs='*', default=[], metavar='CODIGO')
+    sub.add_parser('entrada')
+    sub.add_parser('libro')
+    sub.add_parser('libro-verificar')
     p = sub.add_parser('reenlazar')
     p.add_argument('--desde', required=True)
     p.add_argument('--hacia', required=True)
@@ -102,6 +108,25 @@ def main(argv=None):
     args = ap.parse_args(argv)
 
     conn = db.conectar()
+    if args.cmd == 'entrada':
+        from . import entrada
+        if not entrada.config()['estado']:
+            sys.exit('Falta el bloque «entrada» en proyecto.json.')
+        r = entrada.publicar(Dropbox(), conn, trabajo=trabajo(), siempre=True)
+        print('Publicado: %s' % (', '.join(r['publicado']) or 'nada nuevo'))
+        for a in r['avisos']:
+            print('Aviso: ' + a)
+        sys.exit(1 if r['avisos'] else 0)
+    if args.cmd in ('libro', 'libro-verificar'):
+        from . import comunicaciones
+        if args.cmd == 'libro-verificar':
+            problemas = comunicaciones.verificar(conn)
+            print('\n'.join(problemas) if problemas else 'Libro de comunicaciones: todas las huellas y la numeración cuadran.')
+            sys.exit(1 if problemas else 0)
+        if not comunicaciones.config()['cola']:
+            sys.exit('Falta la cola del libro (proyecto.json, «libro.cola»).')
+        comunicaciones.pasada(Dropbox(), conn)
+        return
     if args.cmd == 'migrar':
         db.migrar(conn)
         from . import levantamiento
@@ -179,7 +204,7 @@ def main(argv=None):
     hora_respaldo = os.environ.get('PARTE_RESPALDO_HORA') or '03:30'
     ultimo_respaldo = None
     panel = Publicador()
-    from . import fibra, levantamiento
+    from . import comunicaciones, entrada, fibra, levantamiento
     reposo = int(os.environ.get('PARTE_REPOSO_MIN') or 10)
     if not levantamiento.configurado():
         log.info('Sin cola de levantamiento configurada: el levantamiento no se procesa.')
@@ -202,6 +227,16 @@ def main(argv=None):
                     except Exception:
                         conn.rollback()
                         log.exception('La pasada de fibra falló; se reintenta en el próximo ciclo.')
+                    try:
+                        entrada.publicar(dbx, conn, trabajo=trabajo())
+                    except Exception:
+                        conn.rollback()
+                        log.exception('La lectura de Entrada falló; se reintenta en el próximo ciclo.')
+                    try:
+                        comunicaciones.pasada(dbx, conn)
+                    except Exception:
+                        conn.rollback()
+                        log.exception('La pasada del libro de comunicaciones falló; se reintenta en el próximo ciclo.')
                     try:
                         panel.publicar(conn)
                     except Exception:

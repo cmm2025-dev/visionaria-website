@@ -1,10 +1,163 @@
 {
   "licitacion": "SCCA 04-DS150",
   "nombre": "Costa Arauco",
-  "asunto_max": 120,
-  "dominios_internos": ["visionaria.cl"],
-  "correo": { "remitente": "reportes@visionaria.cl" },
+  "codigo": "CAR",
+  "asunto_max": 160,
+  "dominios_internos": [
+    "visionaria.cl"
+  ],
+  "correo": {
+    "remitente": "reportes@visionaria.cl"
+  },
   "destinatarios": {
-    "fallas": ["cmejias@visionaria.cl", "iandaur@visionaria.cl"]
+    "fallas": [
+      "cmejias@visionaria.cl",
+      "iandaur@visionaria.cl"
+    ],
+    "plazos": [
+      "cmejias@visionaria.cl",
+      "iandaur@visionaria.cl"
+    ],
+    "hechos": [
+      "cmejias@visionaria.cl",
+      "iandaur@visionaria.cl"
+    ]
+  },
+  "feriados": [
+    "2026-12-08",
+    "2026-12-25",
+    "2027-01-01",
+    "2027-03-26",
+    "2027-03-27",
+    "2027-05-01",
+    "2027-05-21",
+    "2027-06-21",
+    "2027-06-28",
+    "2027-07-16",
+    "2027-08-15",
+    "2027-09-17",
+    "2027-09-18",
+    "2027-09-19",
+    "2027-10-11",
+    "2027-10-31",
+    "2027-11-01",
+    "2027-12-08",
+    "2027-12-25",
+    "2028-01-01",
+    "2028-04-14",
+    "2028-04-15",
+    "2028-05-01",
+    "2028-05-21",
+    "2028-06-20",
+    "2028-06-26",
+    "2028-07-16",
+    "2028-08-15",
+    "2028-09-18",
+    "2028-09-19",
+    "2028-10-09",
+    "2028-10-27",
+    "2028-11-01",
+    "2028-12-08",
+    "2028-12-25"
+  ],
+  "libro": {
+    "cola": "/CAR/Nucleo/Colas/Comunicaciones",
+    "direccion": [
+      "cmejias@visionaria.cl"
+    ],
+    "administrador": [
+      "iandaur@visionaria.cl"
+    ],
+    "correspondencia": {
+      "carpeta": "/CAR/Entrada/Correspondencia",
+      "dominios_propios": [
+        "visionaria.cl"
+      ],
+      "dominios_cl": [
+        "costarauco.cl",
+        "globalvia.com",
+        "mop.gov.cl",
+        "applus.com"
+      ]
+    },
+    "expedientes": "/CAR/Salida/Expedientes"
+  },
+  "entrada": {
+    "estado": "/CAR/Nucleo/Estado",
+    "registro": {
+      "carpeta": "/CAR/Entrada/Registro maestro",
+      "prefijo": "CAR-01-RG-001_Extracto_app_"
+    },
+    "listas": {
+      "carpeta": "/CAR/Entrada/Listas del parte diario",
+      "prefijo": "CAR-04-LS-001_Listas_parte_diario_"
+    },
+    "frentes": {
+      "Ruta 160": "R160",
+      "Peajes LPR": "LPR",
+      "CPD y centros de monitoreo": "CPD"
+    },
+    "libro": {
+      "carpeta": "/CAR/Entrada/Libro de comunicaciones",
+      "prefijo": "CAR-09-RG-001_Libro_importado_"
+    }
+  },
+  "asunto": {
+    "contrato": [
+      {
+        "valor": "GGCA-037/26",
+        "hasta": "2026-12-27"
+      },
+      {
+        "valor": "SCCA 04-DS150",
+        "desde": "2026-12-28"
+      }
+    ],
+    "temas": [
+      "Contrato",
+      "Garantías",
+      "Seguros",
+      "Cronograma",
+      "Estado de pago",
+      "Personal",
+      "Subcontratos",
+      "Prevención",
+      "Incidente",
+      "Señalización",
+      "Clima",
+      "Ingeniería",
+      "Permisos",
+      "Energía",
+      "Fibra",
+      "Centros",
+      "Adquisiciones",
+      "Calidad",
+      "Multa",
+      "Reclamo",
+      "Otro"
+    ],
+    "regex_asunto": "^\\[(GGCA-037/26|SCCA 04-DS150)\\]\\[Costa Arauco\\]\\[(INT|CL|EXT)\\]\\[([^\\]]+)\\]\\s*(.*?)(?:\\s*·\\s*(CAR-(?:CL|INT|EXT)-\\d{4}))?\\s*$",
+    "prefijos_respuesta": [
+      "RE:",
+      "RV:",
+      "FW:",
+      "FWD:",
+      "TR:"
+    ]
+  },
+  "hechos": {
+    "cola": "/CAR/Nucleo/Colas/Hechos",
+    "tipos": [
+      "Entorpecimiento de la CENCO o de una comisaría",
+      "Falla energética",
+      "Incendio",
+      "Acto de terceros",
+      "Caso fortuito o fuerza mayor",
+      "Clima",
+      "Distribuidora",
+      "Terreno o recinto no disponible",
+      "Interferencia no catastrada",
+      "Otro"
+    ]
   }
 }

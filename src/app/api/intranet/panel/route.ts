@@ -6,15 +6,20 @@ import { getProject, hasProjectRole, PROYECTO_EVIDENCIAS_LEGADO, type Project } 
 import { getPanelSnapshot } from '@/lib/panelStore';
 import { listarLatidos } from '@/lib/latidos';
 import { esCuentaExterna } from '@/lib/evidenciasAuth';
+import { estadoEvidencias } from '@/lib/estadoNucleo';
+import { resumenLibroPanel } from '@/lib/libroPanel';
 
 export const runtime = 'nodejs';
 
 interface Punto { code: string; commune: string; type: string; address: string }
 
 // Points per comuna come from the same catalogue the project's Evidencias app offers, so "puntos con avance"
-// is measured against the points a technician can actually register.
-function puntos(project: Project) {
+// is measured against the points a technician can actually register (for Costa Arauco, the one published in the Núcleo).
+async function puntos(project: Project) {
   if (!project.evidencias) return [];
+  if (project.evidencias.estadoNucleo) {
+    return (await estadoEvidencias(project)).catalogo.map(p => ({ code: p.code, comuna: p.commune, tipo: p.type, direccion: p.address }));
+  }
   const archivo = path.join(process.cwd(), 'src', 'evidencias-assets', project.evidencias.datos, 'catalogue.json');
   return (JSON.parse(readFileSync(archivo, 'utf8')) as Punto[])
     .map(p => ({ code: p.code, comuna: p.commune, tipo: p.type, direccion: p.address }));
@@ -33,8 +38,12 @@ export async function GET(req: NextRequest) {
   }
   try {
     // The phones' heartbeats are a side list: if they cannot be read the panel still shows the office summary.
-    const [snapshot, telefonos] = await Promise.all([getPanelSnapshot(project), listarLatidos(project).catch(() => [])]);
-    return NextResponse.json({ snapshot, puntos: puntos(project), telefonos }, { headers: { 'Cache-Control': 'no-store' } });
+    const [snapshot, telefonos, lista] = await Promise.all([getPanelSnapshot(project), listarLatidos(project).catch(() => []), puntos(project)]);
+    // The libro de comunicaciones has its own page («Comunicaciones»); the panel only shows deadlines, open facts,
+    // instructions and MOP acts, by folio and date, without their content (E2.7).
+    const sinLibro = snapshot ? (({ libro: _libro, ...resto }) => (void _libro, resto))(snapshot) : snapshot;
+    const libro = snapshot?.libro ? resumenLibroPanel(snapshot.libro) : null;
+    return NextResponse.json({ snapshot: sinLibro, puntos: lista, telefonos, libro }, { headers: { 'Cache-Control': 'no-store' } });
   } catch (error) {
     return NextResponse.json({ error: error instanceof Error ? error.message : 'panel unavailable' }, { status: 500 });
   }
