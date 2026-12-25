@@ -175,6 +175,13 @@ Registro único, numerado y de solo agregar de las comunicaciones formales y de 
 - `libro.correspondencia`: la carpeta donde el Administrador deja la copia de cada correo formal (`.eml` o `.msg`
   completos), los dominios propios y los de COAR y la Inspección Fiscal (`dominios_cl`). Ver abajo.
 
+### En la Intranet («Comunicaciones»)
+
+El libro va en el resumen cifrado que el servicio manda al panel (`PARTE_PANEL_URL`, `PARTE_PANEL_TOKEN`): folios con su
+estado, plazo vigente, semáforo en días hábiles, historia y documentos, y el resultado de cada solicitud. La Intranet lo
+muestra solo a gestión y deja cada alta, cambio de estado o nota como una solicitud firmada en `libro.cola`; el servicio
+la aplica o la rechaza en su ciclo. El servicio nunca expone la base.
+
 ### Correspondencia
 
 En cada pasada del libro, el servicio lee `Entrada/Correspondencia/` (con sus subcarpetas, sin «Reemplazadas») sin mover

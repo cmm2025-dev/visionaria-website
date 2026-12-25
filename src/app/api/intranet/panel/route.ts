@@ -38,7 +38,9 @@ export async function GET(req: NextRequest) {
   try {
     // The phones' heartbeats are a side list: if they cannot be read the panel still shows the office summary.
     const [snapshot, telefonos, lista] = await Promise.all([getPanelSnapshot(project), listarLatidos(project).catch(() => []), puntos(project)]);
-    return NextResponse.json({ snapshot, puntos: lista, telefonos }, { headers: { 'Cache-Control': 'no-store' } });
+    // The libro de comunicaciones has its own page («Comunicaciones»); the panel does not carry it.
+    const sinLibro = snapshot ? (({ libro: _libro, ...resto }) => (void _libro, resto))(snapshot) : snapshot;
+    return NextResponse.json({ snapshot: sinLibro, puntos: lista, telefonos }, { headers: { 'Cache-Control': 'no-store' } });
   } catch (error) {
     return NextResponse.json({ error: error instanceof Error ? error.message : 'panel unavailable' }, { status: 500 });
   }

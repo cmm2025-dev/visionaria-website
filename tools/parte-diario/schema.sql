@@ -256,6 +256,16 @@ CREATE TABLE IF NOT EXISTS com_correspondencia (
   registrado_en   timestamptz NOT NULL DEFAULT clock_timestamp()
 );
 CREATE INDEX IF NOT EXISTS com_correspondencia_sha ON com_correspondencia (sha256);
+-- Resultado de cada solicitud de la Intranet (E2.4): la Intranet lo muestra; se agrega, nunca se cambia.
+CREATE TABLE IF NOT EXISTS com_solicitudes (
+  id              text PRIMARY KEY,            -- el de la solicitud, o archivo:<nombre> si no traía uno válido
+  accion          text,
+  por             text,
+  folio           text,
+  estado          text NOT NULL,               -- registrado / aplicado / ya_recibido / rechazado
+  motivo          text,
+  procesado_en    timestamptz NOT NULL DEFAULT clock_timestamp()
+);
 CREATE OR REPLACE FUNCTION com_solo_agregar() RETURNS trigger LANGUAGE plpgsql AS $$
 BEGIN
   RAISE EXCEPTION 'El libro de comunicaciones es de solo agregar: % en % no está permitido.', TG_OP, TG_TABLE_NAME;
@@ -270,6 +280,8 @@ DROP TRIGGER IF EXISTS com_correspondencia_solo_agregar ON com_correspondencia;
 CREATE TRIGGER com_correspondencia_solo_agregar BEFORE UPDATE OR DELETE ON com_correspondencia FOR EACH ROW EXECUTE FUNCTION com_solo_agregar();
 DROP TRIGGER IF EXISTS com_correspondencia_sin_truncar ON com_correspondencia;
 CREATE TRIGGER com_correspondencia_sin_truncar BEFORE TRUNCATE ON com_correspondencia FOR EACH STATEMENT EXECUTE FUNCTION com_solo_agregar();
+DROP TRIGGER IF EXISTS com_solicitudes_solo_agregar ON com_solicitudes;
+CREATE TRIGGER com_solicitudes_solo_agregar BEFORE UPDATE OR DELETE ON com_solicitudes FOR EACH ROW EXECUTE FUNCTION com_solo_agregar();
 DROP TRIGGER IF EXISTS comunicaciones_sin_truncar ON comunicaciones;
 CREATE TRIGGER comunicaciones_sin_truncar BEFORE TRUNCATE ON comunicaciones FOR EACH STATEMENT EXECUTE FUNCTION com_solo_agregar();
 DROP TRIGGER IF EXISTS com_eventos_sin_truncar ON com_eventos;

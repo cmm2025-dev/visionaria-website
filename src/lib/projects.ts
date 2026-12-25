@@ -57,6 +57,12 @@ export interface Project {
   modules: ProjectModule[];
   evidencias?: EvidenciasConfig;
   panel?: PanelConfig;
+  /**
+   * The libro de comunicaciones (Costa Arauco, E2.4): the office service keeps it and pushes it in the panel summary; the
+   * Intranet's «Comunicaciones» shows it to management and leaves signed requests in this queue, relative to the
+   * Evidencias root (by id), with the panel token as the signing key.
+   */
+  comunicaciones?: { cola: string };
 }
 
 /** One activity of the parte diario: its label and file slug mirror the planilla's «Listas» sheet. */
@@ -277,6 +283,13 @@ export const PROJECTS: Project[] = [
         roles: ['personas'],
       },
       {
+        id: 'comunicaciones',
+        title: 'Comunicaciones',
+        description: 'Libro de comunicaciones: folios, plazos con semáforo, alta, estados y notas.',
+        href: '/intranet/proyectos/costa-arauco/comunicaciones',
+        roles: ['gestion'],
+      },
+      {
         id: 'panel',
         title: 'Panel del proyecto',
         description: 'Avance por etapa y por frente, teléfonos con registros sin enviar y filas por corregir.',
@@ -317,6 +330,8 @@ export const PROJECTS: Project[] = [
       },
     },
     panel: { tokenEnv: 'PROYECTO_CAR_PANEL_TOKEN' },
+    // The same queue as «libro.cola» in the service's proyecto.json (/CAR/Nucleo/Colas/Comunicaciones).
+    comunicaciones: { cola: 'Nucleo/Colas/Comunicaciones' },
   },
 ];
 

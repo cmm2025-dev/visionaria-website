@@ -63,12 +63,62 @@ export interface PanelFibra {
   guardado_en: string | null;
 }
 
+export interface LibroEvento { clase: string; estado: string | null; por: string; registrado_en: string; detalle: Record<string, string> }
+export interface LibroDocumento { nombre: string; sha256: string; ruta: string | null; bytes: number | null; registrado_en: string }
+
+/** One folio of the libro de comunicaciones, as the office service summarises it (tools/parte-diario, resumen_libro). */
+export interface LibroFolio {
+  folio: string;
+  sentido: 'entrante' | 'saliente' | 'interno';
+  tipo: 'INT' | 'CL' | 'EXT';
+  tema: string;
+  asunto: string;
+  remitente: string | null;
+  destinatarios: string[];
+  clausula: string | null;
+  decision_mayor: boolean;
+  responsable: string | null;
+  origen: string;
+  estado: string | null;
+  vencida: boolean;
+  limite: string | null;
+  limite_hora: string | null;
+  plazo: Record<string, string> | null;
+  plazo_notas: string[];
+  semaforo: 'verde' | 'amarillo' | 'rojo' | 'vencido' | 'cerrado' | 'sin_plazo';
+  habiles_restantes: number | null;
+  fecha_documento: string | null;
+  registrado_por: string;
+  registrado_en: string;
+  corrige: string | null;
+  corregido_por: string | null;
+  revisar: boolean;
+  fecha_efecto: string | null;
+  eventos: LibroEvento[];
+  documentos: LibroDocumento[];
+}
+
+export interface LibroSolicitud { id: string; accion: string | null; por: string | null; folio: string | null; estado: string; motivo: string | null; procesado_en: string }
+
+export interface LibroMeta {
+  temas: string[];
+  plazos: { id: string; comunica: string | null; gatillo: string | null; base: string | null; unidad: string }[];
+  estados: Record<'entrante' | 'saliente' | 'interno', string[]>;
+  direccion: string[];
+  administrador: string[];
+  hoy: string;
+}
+
+export interface PanelLibro { folios: LibroFolio[]; solicitudes: LibroSolicitud[]; meta: LibroMeta }
+
 export interface PanelSnapshot {
   generado: string;
   comunas: PanelComuna[];
   registros: PanelRegistro[];
   levantamientos?: PanelLevantamiento[];
   fibra?: PanelFibra[];
+  /** The libro de comunicaciones, for a project that keeps one (Costa Arauco). Management only. */
+  libro?: PanelLibro;
 }
 
 /** The project's ingest token: it authenticates the office service and derives the key and the blob names. */

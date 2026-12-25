@@ -212,6 +212,23 @@ export async function leerJsonDropbox(project: Project, ruta: string): Promise<u
   return JSON.parse(await res.text());
 }
 
+/**
+ * Leaves one new small file (a request in a queue) with the project's own Dropbox identity. Never overwrites: a file
+ * already there is an error.
+ */
+export async function subirArchivoNuevo(project: Project, ruta: string, contenido: string): Promise<void> {
+  if (rutaProhibida(project, ruta)) throw new Error('Ruta prohibida.');
+  const credenciales = requireDropboxEnv(project);
+  const { token } = await freshAccessToken(credenciales);
+  const root = await pathRootFor(credenciales.appKey, token);
+  const arg = JSON.stringify({ path: conAlias(project, ruta), mode: 'add', autorename: false, mute: true, strict_conflict: true })
+    .replace(/[\u007f-\uffff]/g, c => `\\u${c.charCodeAt(0).toString(16).padStart(4, '0')}`);
+  const headers: Record<string, string> = { Authorization: `Bearer ${token}`, 'Dropbox-API-Arg': arg, 'Content-Type': 'application/octet-stream' };
+  if (root) headers['Dropbox-API-Path-Root'] = JSON.stringify({ '.tag': 'root', root });
+  const res = await fetch('https://content.dropboxapi.com/2/files/upload', { method: 'POST', headers, body: Buffer.from(contenido, 'utf8') });
+  if (!res.ok) throw new DropboxServerError(`Dropbox respondió ${res.status}`, res.status, (await res.text()).slice(0, 200));
+}
+
 export type EstadoSubida =
   | { estado: 'ya'; id: string; path_display: string }
   | { estado: 'conflicto' }

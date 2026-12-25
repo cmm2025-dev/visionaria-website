@@ -252,6 +252,13 @@ class Cola(Base):
         base['firma'] = self.L.firma(base, CLAVE)
         return base
 
+    def test_firma_igual_que_la_intranet(self):
+        # El mismo vector está en tools/pruebas-aislamiento/firma-libro.mts: la Intranet (TypeScript) firma igual.
+        v = {'version': 1, 'id': 'prueba-0001', 'por': 'jp.prueba@visionaria.cl', 'accion': 'registrar',
+             'datos': {'sentido': 'saliente', 'tipo': 'CL', 'tema': 'Subcontratos', 'descripcion': 'Respuesta, Ref. GGCA-072/26 · señal «ñ»',
+                       'decision_mayor': True, 'destinatarios': [], 'plazo': {'id': 'CTAIMA', 'gatillo': '2026-12-28T12:00:00-03:00'}}}
+        self.assertEqual(self.L.firma(v, CLAVE), 'da52167f3fbb02582caf469fd05a54446faed904207cd3203ee2fdd1fac4e1f5')
+
     def test_firma(self):
         s = self.solicitud()
         self.assertIsNone(self.L.validar_solicitud(s, CLAVE))
@@ -287,6 +294,28 @@ class Cola(Base):
         self.assertIn('firma', subidos[cola + '/rechazados/b.resultado.json']['motivo'])
         self.assertIn('JSON', subidos[cola + '/rechazados/c.resultado.json']['motivo'])
         self.assertEqual(sorted(movidos), [cola + '/procesados/a.json', cola + '/rechazados/b.json', cola + '/rechazados/c.json'])
+        # Los resultados quedan en la base para la Intranet.
+        r = {x['id']: x for x in self.conn.execute('SELECT id, estado, motivo, folio FROM com_solicitudes').fetchall()}
+        self.assertEqual(r[buena['id']]['estado'], 'registrado')
+        self.assertTrue(r[buena['id']]['folio'].startswith('CAR-INT-'))
+        self.assertEqual(r['archivo:c.json']['estado'], 'rechazado')
+
+    def test_resumen_para_la_intranet(self):
+        from unittest import mock
+        with mock.patch.object(self.L, 'hoy_chile', return_value=datetime.date(2027, 5, 20)):
+            f = self.reg(tema='Seguros', descripcion='Pólizas', plazo={'limite': '2027-05-28', 'base': 'cl. 19.2'})
+            g = self.reg(sentido='interno', tipo='INT', tema='Clima')
+            self.L.agregar_nota(self.conn, g, 'Nota de prueba', JP)
+            self.conn.commit()
+            r = self.L.resumen_libro(self.conn, hoy=datetime.date(2027, 5, 20))
+        x = next(y for y in r['folios'] if y['folio'] == f)
+        self.assertEqual((x['estado'], x['limite'], x['semaforo'], x['habiles_restantes']), ('Borrador', '2027-05-28', 'amarillo', 5))
+        self.assertTrue(x['asunto'].endswith('· ' + f))
+        y = next(z for z in r['folios'] if z['folio'] == g)
+        self.assertEqual((y['semaforo'], y['eventos'][-1]['clase'], y['eventos'][-1]['detalle']), ('sin_plazo', 'nota', {'texto': 'Nota de prueba'}))
+        self.assertIn('Subcontratos', r['meta']['temas'])
+        self.assertTrue(any(p['id'] == 'CTAIMA' for p in r['meta']['plazos']))
+        self.assertEqual(r['meta']['administrador'], [ADMIN])
 
 
 if __name__ == '__main__':

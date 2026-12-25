@@ -190,6 +190,23 @@ async function http() {
   ver('el token de CAR entra al ingreso', (await ingest(env.PROYECTO_CAR_PANEL_TOKEN)).status !== 401);
   ver('otro token no entra', (await ingest('otro-0123456789abcdef0123456789abcdef')).status === 401);
 
+  console.log('Comunicaciones (libro, solo gestión)');
+  const com = '/api/intranet/proyectos/costa-arauco/comunicaciones';
+  const comGcar = await pedir(U.gcar, com);
+  ver('gestión CAR abre el libro', comGcar.status === 200 && 'libro' in (comGcar.json ?? {}), JSON.stringify(comGcar.json));
+  ver('sin sesión no se abre', (await pedir(null, com)).status === 401);
+  ver('terreno CAR no lo ve', (await pedir(U.tcar, com)).status === 403);
+  ver('el externo no lo ve', (await pedir(U.externo, com)).status === 403);
+  ver('gestión DPR no ve el de CAR', (await pedir(U.gdpr, com)).status === 403);
+  ver('DPR no tiene libro', (await pedir(U.gdpr, '/api/intranet/proyectos/dpr-antofagasta/comunicaciones')).status === 404);
+  const solicitud = (u, cuerpo, cabeceras) => pedir(u, com, { metodo: 'POST', cuerpo, cabeceras });
+  ver('el externo no envía solicitudes', (await solicitud(U.externo, { accion: 'nota', folio: 'CAR-CL-0001', texto: 'x' })).status === 403);
+  ver('terreno CAR no envía solicitudes', (await solicitud(U.tcar, { accion: 'nota', folio: 'CAR-CL-0001', texto: 'x' })).status === 403);
+  ver('una acción desconocida se rechaza', (await solicitud(U.gcar, { accion: 'borrar', folio: 'CAR-CL-0001' })).status === 400);
+  ver('desde otro sitio no se envía', (await solicitud(U.gcar, { accion: 'nota', folio: 'CAR-CL-0001', texto: 'x' }, { 'sec-fetch-site': 'cross-site' })).status === 403);
+  ver('una válida va a la cola por la cuenta técnica (aquí sin Dropbox: 503)', (await solicitud(U.gcar, { accion: 'nota', folio: 'CAR-CL-0001', texto: 'x' })).status === 503);
+  ver('el panel no lleva el libro', !('libro' in ((await pedir(U.gcar, '/api/intranet/panel?p=costa-arauco')).json?.snapshot ?? {})));
+
   console.log('Intranet (permisos por rol, nunca por dominio)');
   const st = (await pedir(U.externo, '/api/intranet/status')).json ?? {};
   ver('la cuenta provisoria del dominio cuenta como externa', st.externo === true, JSON.stringify(st));
@@ -383,6 +400,75 @@ async function hojaTomas() {
   await browser.close();
 }
 
+// The «Comunicaciones» page with a sample libro (as the office service sends it): list, traffic light, record and forms.
+async function paginaComunicaciones() {
+  console.log('Página «Comunicaciones»');
+  const ejecutable = process.env.CHROMIUM_PATH ?? (existsSync('/opt/pw-browsers/chromium') ? '/opt/pw-browsers/chromium' : undefined);
+  const browser = await chromium.launch(ejecutable ? { executablePath: ejecutable } : {});
+  const ctx = await browser.newContext();
+  const evento = (estado, por, cuando) => ({ clase: 'estado', estado, por, registrado_en: cuando, detalle: {} });
+  const folio = (o) => ({ sentido: 'saliente', tipo: 'CL', tema: 'Seguros', remitente: null, destinatarios: [], clausula: null, decision_mayor: false,
+    responsable: null, origen: 'intranet', estado: 'Borrador', vencida: false, limite: null, limite_hora: null, plazo: null, plazo_notas: [],
+    semaforo: 'sin_plazo', habiles_restantes: null, fecha_documento: null, registrado_por: U.gcar, registrado_en: '2027-01-05T15:00:00Z',
+    corrige: null, corregido_por: null, revisar: false, fecha_efecto: null, eventos: [evento('Borrador', U.gcar, '2027-01-05T15:00:00Z')], documentos: [], ...o });
+  const libro = {
+    folios: [
+      folio({ folio: 'CAR-CL-0001', asunto: '[SCCA 04-DS150][Costa Arauco][CL][Seguros] Entrega de pólizas · CAR-CL-0001', limite: '2027-01-08', semaforo: 'rojo', habiles_restantes: 1, plazo: { id: 'POLIZAS', base: 'cl. 19.2' } }),
+      folio({ folio: 'COAR-GGCA-072/26', sentido: 'entrante', tema: 'Otro', asunto: '[SCCA 04-DS150][Costa Arauco][CL][Otro] Suscripción del contrato · autorización de subcontratistas', estado: 'Recibida',
+        remitente: 'persona@costarauco.cl', revisar: true, fecha_efecto: '2026-12-24T14:41:11+00:00', origen: 'correspondencia',
+        documentos: [{ nombre: 'correo.msg', sha256: 'a'.repeat(64), ruta: '/CAR/Entrada/Correspondencia/correo.msg', bytes: 538112, registrado_en: '2027-01-05T15:00:00Z' }] }),
+      folio({ folio: 'CAR-INT-0001', sentido: 'interno', tipo: 'INT', tema: 'Clima', asunto: '[SCCA 04-DS150][Costa Arauco][INT][Clima] Detención por viento · CAR-INT-0001', estado: 'Respondida o cerrada', semaforo: 'cerrado' }),
+    ],
+    solicitudes: [],
+    meta: { temas: ['Contrato', 'Seguros', 'Subcontratos', 'Clima', 'Otro'], plazos: [{ id: 'POLIZAS', comunica: 'Pólizas definitivas', gatillo: 'Suscripción', base: 'cl. 19.2', unidad: 'dias_habiles' }],
+      estados: { saliente: ['Borrador', 'Revisión técnica', 'Aprobación de la Dirección', 'Firma del Administrador', 'Enviada', 'Acuse', 'Respondida o cerrada'],
+        entrante: ['Recibida', 'Respondida o cerrada'], interno: ['Registrada', 'Respondida o cerrada'] },
+      direccion: ['otra.persona@visionaria.cl'], administrador: [U.gcar], hoy: '2027-01-07' },
+  };
+  const enviadas = [];
+  await ctx.route('**/api/intranet/proyectos/costa-arauco/comunicaciones', async route => {
+    if (route.request().method() === 'POST') {
+      enviadas.push(JSON.parse(route.request().postData()));
+      return route.fulfill({ json: { ok: true, id: 'sol-' + enviadas.length } });
+    }
+    return route.fulfill({ json: { proyecto: 'Costa Arauco', email: U.gcar, generado: '2027-01-07T12:00:00Z', libro } });
+  });
+  const page = await ctx.newPage();
+  const errores = [];
+  page.on('pageerror', e => errores.push(e.message));
+  await ctx.addCookies([{ name: 'visionaria_intranet_session', value: cookie(U.gcar), domain: 'localhost', path: '/' }]);
+  await page.goto(BASE + '/es/intranet/proyectos/costa-arauco/comunicaciones', { waitUntil: 'networkidle' });
+  await page.waitForTimeout(1000);
+  const filas = await page.$$eval('tbody tr', t => t.map(r => r.querySelector('td')?.textContent?.trim()));
+  ver('abiertas primero, la más urgente arriba; la cerrada no aparece', JSON.stringify(filas) === '["CAR-CL-0001","COAR-GGCA-072/26"]', JSON.stringify(filas));
+  ver('el semáforo dice los días hábiles', (await page.textContent('tbody tr')).includes('1 día hábil'));
+  await page.fill('input[placeholder^="Folio"]', 'subcontratistas');
+  ver('la búsqueda filtra', (await page.$$('tbody tr')).length === 1);
+  await page.fill('input[placeholder^="Folio"]', '');
+  await page.click('tbody tr:first-child');
+  const opciones = await page.$$eval('form select option', o => o.map(x => x.textContent).filter(x => !x.startsWith('Elige')));
+  ver('la ficha ofrece solo los estados que corresponden (sin la aprobación de la Dirección)', opciones.includes('Firma del Administrador') && !opciones.includes('Aprobación de la Dirección') && !opciones.includes('Borrador'), JSON.stringify(opciones));
+  await page.selectOption('form select', 'Firma del Administrador');
+  await page.click('form button[type=submit]');
+  await page.waitForTimeout(500);
+  ver('cambiar estado envía la solicitud', JSON.stringify(enviadas[0]) === JSON.stringify({ accion: 'estado', folio: 'CAR-CL-0001', nuevo: 'Firma del Administrador', detalle: {} }), JSON.stringify(enviadas));
+  ver('y queda «En cola» hasta que vuelva el resultado', (await page.textContent('body')).includes('En cola'));
+  await page.click('tbody tr:nth-child(2)');
+  ver('una entrante sin codificación se marca para revisar', (await page.textContent('body')).includes('debe revisar su tipo y su tema'));
+  ver('el documento abre por el servidor (raíz por id)', (await page.getAttribute('a[href*="/foto?ruta="]', 'href'))?.includes(encodeURIComponent('/CAR/Entrada/Correspondencia/correo.msg')));
+  await page.click('text=Registrar comunicación');
+  await page.selectOption('form select >> nth=0', 'entrante');
+  await page.fill('input[placeholder="GGCA-072/26"]', 'GGCA-080/27');
+  await page.selectOption('form select >> nth=2', 'Contrato');
+  await page.click('text=Enviar al libro');
+  await page.waitForTimeout(500);
+  ver('el alta envía sentido, tipo, tema y número de COAR', enviadas[1]?.accion === 'registrar' && enviadas[1].datos.sentido === 'entrante' && enviadas[1].datos.tipo === 'CL'
+    && enviadas[1].datos.tema === 'Contrato' && enviadas[1].datos.folio_coar === 'GGCA-080/27', JSON.stringify(enviadas[1]));
+  ver('sin errores de JavaScript en la página', errores.length === 0, errores.join(' | '));
+  await page.screenshot({ path: process.env.CAPTURA_COMUNICACIONES ?? '/dev/null', fullPage: true }).catch(() => {});
+  await browser.close();
+}
+
 // Without the root's id, CAR must not send anything: sending to the bare label would create a stray «/CAR» folder.
 async function sinId() {
   console.log('CAR sin el id de su raíz');
@@ -406,7 +492,7 @@ async function conSitio(entorno, pruebas) {
   }
 }
 try {
-  await conSitio(env, async () => { await http(); await navegador(); await hojaTomas(); });
+  await conSitio(env, async () => { await http(); await navegador(); await hojaTomas(); await paginaComunicaciones(); });
   const sinIdEnv = { ...env };
   delete sinIdEnv.PROYECTO_CAR_DROPBOX_ID;
   await conSitio(sinIdEnv, sinId);

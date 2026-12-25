@@ -417,6 +417,61 @@ def alertas(conn, hoy=None, cfg=None):
     return enviadas
 
 
+# --- Resumen para la Intranet («Comunicaciones», E2.4) -------------------------------------------------------------
+
+DETALLE_VISIBLE = ('fecha', 'medio', 'evidencia', 'fecha_efecto', 'constancia', 'texto', 'folio', 'limite', 'limite_anterior', 'motivo')
+
+
+def _iso(v):
+    return v.isoformat() if isinstance(v, (datetime.date, datetime.datetime)) else v
+
+
+def resumen_libro(conn, cfg=None, hoy=None):
+    """El libro como lo ve la Intranet (solo gestión): folios con su estado, plazo vigente y semáforo en días hábiles,
+    eventos y documentos; los resultados de las solicitudes; y lo que el formulario necesita (temas, plazos, estados y
+    quién aprueba y firma). None si el proyecto no lleva libro."""
+    cfg = cfg or config()
+    if not cfg['cola']:
+        return None
+    hoy = hoy or hoy_chile()
+    feriados = cfg['feriados']
+    corregidos = {r['folio']: r['detalle'].get('folio') for r in conn.execute("SELECT folio, detalle FROM com_eventos WHERE clase='correccion'").fetchall()}
+    folios = []
+    for f in conn.execute('SELECT * FROM comunicaciones ORDER BY registrado_en DESC, folio DESC').fetchall():
+        estado, vencida = estado_actual(conn, f['folio'])
+        limite, limite_hora = limite_vigente(conn, f['folio'], f['limite'], f['limite_hora'])
+        cerrado = estado == CERRADO or f['folio'] in corregidos
+        rel = f['relaciones'] or {}
+        eventos = [{'clase': e['clase'], 'estado': e['estado'], 'por': e['por'], 'registrado_en': _iso(e['registrado_en']),
+                    'detalle': {k: e['detalle'][k] for k in DETALLE_VISIBLE if k in (e['detalle'] or {})}}
+                   for e in conn.execute('SELECT clase, estado, detalle, por, registrado_en FROM com_eventos WHERE folio=%s ORDER BY id', (f['folio'],)).fetchall()]
+        documentos = [{'nombre': d['nombre'], 'sha256': d['sha256'], 'ruta': d['ruta'], 'bytes': d['bytes'], 'registrado_en': _iso(d['registrado_en'])}
+                      for d in conn.execute('SELECT nombre, sha256, ruta, bytes, registrado_en FROM com_documentos WHERE folio=%s ORDER BY id', (f['folio'],)).fetchall()]
+        folios.append({
+            'folio': f['folio'], 'sentido': f['sentido'], 'tipo': f['tipo'], 'tema': f['tema'], 'asunto': f['asunto'],
+            'remitente': f['remitente'], 'destinatarios': f['destinatarios'], 'clausula': f['clausula'],
+            'decision_mayor': f['decision_mayor'], 'responsable': f['responsable'], 'origen': f['origen'],
+            'estado': estado, 'vencida': vencida, 'limite': _iso(limite), 'limite_hora': _iso(limite_hora),
+            'plazo': f['plazo'], 'plazo_notas': f['plazo_notas'],
+            'semaforo': plazos.semaforo(limite, hoy, feriados, cerrado=cerrado),
+            'habiles_restantes': plazos.habiles_restantes(hoy, limite, feriados) if limite and not cerrado else None,
+            'fecha_documento': _iso(f['fecha_documento']), 'registrado_por': f['registrado_por'], 'registrado_en': _iso(f['registrado_en']),
+            'corrige': f['corrige'], 'corregido_por': corregidos.get(f['folio']),
+            'revisar': bool(rel.get('revisar_tema') or (rel.get('correspondencia') or {}).get('revisar')),
+            'fecha_efecto': (rel.get('correspondencia') or {}).get('fecha_efecto'),
+            'eventos': eventos, 'documentos': documentos,
+        })
+    solicitudes = [{**r, 'procesado_en': _iso(r['procesado_en'])} for r in conn.execute(
+        'SELECT id, accion, por, folio, estado, motivo, procesado_en FROM com_solicitudes ORDER BY procesado_en DESC LIMIT 200').fetchall()]
+    meta = {
+        'temas': list((correo.codificacion() or {}).get('temas') or []),
+        'plazos': [{'id': p['id'], 'comunica': p.get('comunica'), 'gatillo': p.get('gatillo'), 'base': p.get('base'),
+                    'unidad': p['plazo']['unidad']} for p in plazos.contrato().values()],
+        'estados': ESTADOS, 'direccion': cfg['direccion'], 'administrador': cfg['administrador'], 'hoy': hoy.isoformat(),
+    }
+    return {'folios': folios, 'solicitudes': solicitudes, 'meta': meta}
+
+
 # --- Auditoría -------------------------------------------------------------------------------------------------------
 
 def verificar(conn):
@@ -518,6 +573,13 @@ def ingestar(dbx, conn, cfg=None):
             log.warning('Libro: %s rechazada: %s', nombre, motivo)
         destino = 'rechazados' if motivo else 'procesados'
         resultado['procesado'] = ahora().isoformat()
+        # El resultado también queda en la base, para que la Intranet lo muestre (va en el resumen del panel).
+        sid = s.get('id') if isinstance(s, dict) and isinstance(s.get('id'), str) and re.fullmatch(r'[A-Za-z0-9-]{8,64}', s['id']) else 'archivo:' + nombre[:80]
+        conn.execute('''INSERT INTO com_solicitudes (id, accion, por, folio, estado, motivo) VALUES (%s,%s,%s,%s,%s,%s)
+                        ON CONFLICT (id) DO NOTHING''',
+                     (sid, (s or {}).get('accion') if isinstance(s, dict) else None, str((s or {}).get('por') or '')[:200] if isinstance(s, dict) else None,
+                      resultado.get('folio'), resultado['estado'], resultado.get('motivo')))
+        conn.commit()
         dbx.subir('%s/%s/%s.resultado.json' % (cfg['cola'], destino, nombre[:-5]),
                   json.dumps(resultado, ensure_ascii=False, indent=1).encode('utf-8'), 'overwrite', sobrescribir=True)
         dbx.mover(ruta, '%s/%s/%s' % (cfg['cola'], destino, nombre))
