@@ -9,8 +9,8 @@ repositorio al 25-12-2026 (`main` en `9706041`) y fija lo que desarrollo necesit
 
 | # | Entrega | Fecha pedida | Estado o esfuerzo estimado | Bloqueos |
 |---|---|---|---|---|
-| E0 | Arquitectura con varios proyectos | 08-01-2027 | **Hecha y en producción** (25-12-2026). Script de pruebas de aislamiento listo (§4.4) | — |
-| E1 | CAR base y rol `terreno_externo` | Piloto semana del 11-01-2027 | **Parte web lista** (25-12-2026, §4.4). Falta la instancia del servicio y su prueba con las planillas | Raíz y carpetas de Dropbox, estructura de las planillas, usuarios (pendientes 2 y 3 del traspaso) |
+| E0 | Arquitectura con varios proyectos | 08-01-2027 | **Hecha y en producción** (25-12-2026). Script de pruebas de aislamiento listo (§4.5) | — |
+| E1 | CAR base y rol `terreno_externo` | Piloto semana del 11-01-2027 | **Parte web lista** (25-12-2026, §4.4 y §4.5). Falta la instancia del servicio y su prueba con las planillas | Carpetas de frente dentro de la raíz, estructura de las planillas, usuarios (pendientes 2 y 3 del traspaso) |
 | E2 | Comunicaciones, plazos, hechos e instrucciones | 15-02-2027 | 8 a 10 días | Feriados 2028, modelos de carta |
 | E3 | Personal habilitado | 15-02-2027 | 4 a 5 días | Primera lista publicada por Prevención |
 | E4 | Prevención e incidentes | 15-03-2027 | 4 a 5 días | Formato del informe PP09-F01 |
@@ -130,7 +130,22 @@ Desarrollo no sube ese archivo.
 
 ---
 
-### 4.4 Estado al 25-12-2026
+### 4.4 Raíz por identificador (decisión del 25-12-2026)
+
+La raíz de Operaciones de CAR es la carpeta «COAR-Gestion», y se configura **solo por su id fijo de Dropbox**
+(`id:_zcv9S0iaooAAAAAAAAAAg`), que no cambia al moverla ni al renombrarla. En el código y en el servicio, `/CAR` es una
+etiqueta: todas las rutas empiezan con ella, y se cambia por el id justo antes de llamar a Dropbox.
+
+- **Nada guarda el nombre de la carpeta:** la app guarda la ruta bajo `/CAR` y el id de cada archivo; el servicio
+  guarda lo mismo en su base. Las colas se configuran relativas a la raíz.
+- **Enlaces del panel:** el servidor pregunta a Dropbox dónde está la foto en el momento de abrirla, así que el enlace
+  sigue funcionando después de mover o renombrar la carpeta.
+- **Sin id configurado, la app no envía nada** (enviar a la etiqueta crearía una carpeta «/CAR» suelta).
+- **La Sala:** la app y el servicio revisan dónde está de verdad ese id y no hacen nada si cae dentro de la Sala.
+- **DPR** sigue con su raíz por nombre (y su alias de noviembre). Se puede migrar al mismo esquema más adelante; es un
+  cambio aparte, porque DPR ya tiene en su base y en sus planillas rutas guardadas con el nombre.
+
+### 4.5 Estado al 25-12-2026
 
 **Hecho en el código (rama `claude/repo-access-check-tlm2nq`):**
 
@@ -153,9 +168,10 @@ Desarrollo no sube ese archivo.
   (`PARTE_RUTAS_PROHIBIDAS`).
 - Servicio: ejemplos de `comunas.json`, `proyecto.json` y `.env` de CAR en `tools/parte-diario/ejemplos/costa-arauco/`
   y cómo levantar la segunda instancia (`LEEME.md`).
-- **Pruebas:** `node tools/pruebas-aislamiento/probar.mjs` (después de `npm run build`) corre 71 pruebas: accesos, tokens,
-  enlaces de subida, panel, login, regla 12 y, en un navegador, un teléfono con los dos proyectos (guardado de un
-  registro en cada uno, nombres y carpetas, sin señal). Todas en verde. La página, las comunas, las actividades y los
+- **Pruebas:** `node tools/pruebas-aislamiento/probar.mjs` (después de `npm run build`) corre las pruebas: accesos, tokens,
+  enlaces de subida, panel, login, regla 12, raíz por identificador (también sin el id configurado) y, en un
+  navegador, un teléfono con los dos proyectos (guardado de un registro en cada uno, nombres y carpetas, sin señal).
+  Son 82, todas en verde. La página, las comunas, las actividades y los
   ejecutores de DPR son idénticos a los de antes de separar los proyectos.
 
 **Variables de Vercel de CAR** (las crea quien administra Vercel):
@@ -164,8 +180,8 @@ Desarrollo no sube ese archivo.
 |---|---|
 | `PROYECTO_CAR_GESTION` | Director, Administrador de Contrato y Jefe de Proyecto |
 | `PROYECTO_CAR_TERRENO` | Terreno interno (hoy, el Jefe de Proyecto) |
-| `PROYECTO_CAR_DROPBOX_ROOT` | `/Proyectos/2026-CAR_OPERACIONES` (confirmar) |
-| `PROYECTO_CAR_COLA_PARTE` | `/Proyectos/2026-CAR_OPERACIONES/_Colas/Parte diario` |
+| `PROYECTO_CAR_DROPBOX_ID` | `id:_zcv9S0iaooAAAAAAAAAAg` (el id fijo de la carpeta raíz, hoy «COAR-Gestion») |
+| `PROYECTO_CAR_COLA_PARTE` | `_Colas/Parte diario` (relativa a la raíz) |
 | `PROYECTO_CAR_PILOTO` | `1` durante el piloto |
 | `PROYECTO_CAR_PANEL_TOKEN` | 32 caracteres o más, distinto del de DPR (el mismo en el `.env` del servicio de CAR) |
 
@@ -175,8 +191,9 @@ con empresa, frente y fecha de término del subcontrato.
 **Falta para cerrar E1:**
 
 - Instalar la segunda instancia del servicio en el servidor de oficina y revisar las planillas `CAR-04-PL-00x`.
-- Confirmar los nombres de las carpetas de frente (hoy: «Ruta 160», «Peajes LPR», «CPD y centros de monitoreo» en
-  `carpetasZona`) y la raíz.
+- Crear dentro de la raíz las carpetas de frente («Ruta 160», «Peajes LPR», «CPD y centros de monitoreo», como están en
+  `carpetasZona`), `Común/…` y `_Colas/Parte diario/_PILOTO/<Zona>`: la carpeta «COAR-Gestion» está vacía.
+- Confirmar con las credenciales reales que la app de Dropbox de la empresa ve la carpeta por su id.
 - Probar con Dropbox real la subida por enlace desde un teléfono: el envío directo del navegador al enlace de Dropbox
   no se puede probar sin credenciales.
 - El rol `calidad` del Jefe de Proyecto queda para E7 (revisión de línea base y fibra).

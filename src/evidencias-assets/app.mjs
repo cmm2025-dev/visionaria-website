@@ -174,7 +174,7 @@ function parteRecord(group){
   const tomas=group.filter(x=>x.blob&&x.tomadaEn).map(x=>x.tomadaEn).sort();
   return {version:1,id:p.batch,comuna:p.commune,punto:p.point,fecha:p.date,hecho:p.hecho,tipo:ACTIVITIES.find(a=>a.label===p.hecho)?.type??'',ejecuto:p.executor||'',observacion:p.note||'',registro:p.author,
     gps:best?{lat:best.gps.lat,lon:best.gps.lon,accuracy:best.gps.accuracy}:null,gpsOrigen:best?.gpsSource??'',
-    fotos:group.filter(x=>x.blob).map(x=>({nombre:x.name,ruta:x.dropboxPath??x.folder+'/'+x.name,toma:x.slot??null,tomadaEn:x.tomadaEn??null,diferida:!!x.diferida})),piloto:!!p.pilot,guardado:p.savedAt,app:'evidencias',
+    fotos:group.filter(x=>x.blob).map(x=>({nombre:x.name,ruta:x.dropboxPath??x.folder+'/'+x.name,dropbox_id:x.dropboxId??null,hash:x.contentHash||null,toma:x.slot??null,tomadaEn:x.tomadaEn??null,diferida:!!x.diferida})),piloto:!!p.pilot,guardado:p.savedAt,app:'evidencias',
     // When the first photo was shot (camera local time) and whether any photo was loaded later from the gallery.
     tomadaEn:tomas[0]??null,cargaDiferida:group.some(x=>x.diferida)};
 }
@@ -214,7 +214,9 @@ async function syncPhotos(ids=null){
           try{result=await dropbox.upload(p);break;}catch(error){if(error instanceof dropbox.DropboxError&&error.status===409&&String(error.message).includes('conflict'))continue;throw error;}
         }
         if(!result)throw new Error('No se pudo asignar un nombre libre. Revisa el destino.');
-        p.status='sent';p.error='';p.dropboxId=result.id;p.dropboxPath=result.path_display;p.sentAt=new Date().toISOString();sent++;
+        // With a root by id the record keeps its own path (under the root's label) and the file's id, never the name
+        // Dropbox gives the folder today, so moving or renaming the folder breaks nothing stored.
+        p.status='sent';p.error='';p.dropboxId=result.id;p.dropboxPath=PROYECTO.raizPorId?p.folder+'/'+p.name:result.path_display;p.sentAt=new Date().toISOString();sent++;
       }catch(error){p.status='error';p.error=error.name==='TimeoutError'?'La respuesta tardó demasiado. Reintenta para comprobar la recepción sin duplicar.':error.message;failed++;}
         await putMany([p]);await refresh();
       }

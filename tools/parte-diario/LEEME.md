@@ -140,6 +140,11 @@ docker compose -p car-parte up -d --build
 docker compose -p car-parte logs -f parte
 ```
 
+La raíz de CAR va por identificador: `PARTE_DROPBOX_ALIAS=/CAR=id:…` hace que `/CAR` sea solo una etiqueta que el
+servicio cambia por el id fijo de la carpeta raíz (hoy «COAR-Gestion») antes de llamar a Dropbox. Las rutas de
+`comunas.json` y `proyecto.json` empiezan con `/CAR`, y las rutas de fotos que llegan de la app también, junto con el id
+de cada archivo. Mover o renombrar la carpeta en Dropbox no obliga a cambiar nada ni a correr `reenlazar`.
+
 Todos los comandos llevan `-p car-parte` (por ejemplo `docker compose -p car-parte exec parte python3 -m parte estado
 --comuna CPD`). `PARTE_RUTAS_PROHIBIDAS` hace que cualquier operación sobre la Sala falle antes de llegar a Dropbox.
 Las zonas son `R160`, `LPR` y `CPD`; mientras dure el piloto, las colas son las de `_Colas/Parte diario/_PILOTO/<Zona>`.

@@ -6,7 +6,7 @@ import { emailInAllowlists } from '@/lib/session';
 import { evidenciasBase, getProject, hasProjectRole, type Project } from '@/lib/projects';
 import {
   evidenciasAlias, evidenciasLevantamientoQueue, evidenciasParteQueue, evidenciasPilotMode, evidenciasRoot, mintDropboxToken,
-  prepararSubida, rutaProhibida,
+  prepararSubida, raizSegura, rutaProhibida,
 } from '@/lib/dropboxServer';
 import type { AccesoEvidencias } from '@/lib/evidenciasAuth';
 import { getPanelSnapshot } from '@/lib/panelStore';
@@ -88,6 +88,8 @@ function proyectoModulo(project: ConEvidencias): string {
     fibraComunas: e.fibraComunas,
     raizPorDefecto: e.raizPorDefecto,
     capturaPorEtapas: e.capturaPorEtapas ?? null,
+    // Paths are stored relative to the root's label, never as Dropbox names them (see EvidenciasConfig.env.raizId).
+    raizPorId: !!e.env.raizId,
   };
   return `// Generado por el servidor desde src/lib/projects.ts.\nexport default ${JSON.stringify(datos)};\n`;
 }
@@ -198,6 +200,8 @@ export async function configApp(req: NextRequest, slug: string) {
   // uploads by one-file links (no Dropbox token, no aliases, no survey). A fiber-quality account gets «Calidad de
   // fibra» and nothing else (no queues, no Dropbox root).
   const zonas = externo ? project.comunas.filter(z => persona!.comunas.includes(z)) : completo ? project.comunas : [];
+  // A root by id that turns out to be inside a forbidden folder: no root, so the app sends nothing.
+  const raiz = (completo || externo) && (await raizSegura(project)) ? evidenciasRoot(project) : null;
   return NextResponse.json({
     email,
     proyecto: project.slug,
@@ -208,10 +212,10 @@ export async function configApp(req: NextRequest, slug: string) {
     areas: completo ? ['captura', 'registros', ...(project.evidencias.levantamiento ? ['levantamiento'] : []), ...(calidad || todo ? ['calidad'] : [])]
       : externo ? ['captura', 'registros'] : ['calidad'],
     persona: persona ? { nombre: persona.nombre, cargo: persona.cargo, empresa: persona.empresa, roles: persona.roles, comunas: persona.comunas } : null,
-    root: completo || externo ? evidenciasRoot(project) : null,
+    root: raiz,
     pilot: evidenciasPilotMode(project),
-    parteQueue: completo || externo ? evidenciasParteQueue(project) : null,
-    levantamientoQueue: completo ? evidenciasLevantamientoQueue(project) : null,
+    parteQueue: raiz ? evidenciasParteQueue(project) : null,
+    levantamientoQueue: completo && raiz ? evidenciasLevantamientoQueue(project) : null,
     verTodo: todo,
     alias: completo ? evidenciasAlias(project) : [],
     verPorUbicar: todo,
@@ -345,7 +349,7 @@ export async function subidaApp(req: NextRequest, slug: string) {
   const ruta = typeof body?.ruta === 'string' ? body.ruta : '';
   const hash = typeof body?.hash === 'string' ? body.hash : '';
   if (!/^[0-9a-f]{64}$/.test(hash)) return NextResponse.json({ error: 'Falta la huella del archivo.' }, { status: 400 });
-  const motivo = motivoRutaExterna(project, acceso, ruta);
+  const motivo = (await raizSegura(project)) ? motivoRutaExterna(project, acceso, ruta) : 'La raíz del proyecto está en una carpeta prohibida.';
   if (motivo) {
     console.warn(`${project.slug}: subida rechazada a ${acceso.email}: ${motivo} (${ruta.slice(0, 200)})`);
     return NextResponse.json({ error: motivo }, { status: 403 });

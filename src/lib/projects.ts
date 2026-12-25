@@ -102,7 +102,10 @@ export interface EvidenciasConfig {
   levantamiento: boolean;
   /** Comunas with a fiber survey (fibra_<Comuna>.json in the data folder); empty for none. */
   fibraComunas: string[];
-  /** Dropbox root the app shows before the config arrives. */
+  /**
+   * Dropbox root the app shows before the config arrives. With `env.raizId` it is only a label: every path starts with
+   * it, and the server and the app swap it for the root's fixed Dropbox id before calling Dropbox.
+   */
   raizPorDefecto: string;
   /** What the app calls a zone («Comuna» in DPR, «Frente» in Costa Arauco) and the hint of the location search. */
   etiquetaZona: string;
@@ -114,7 +117,13 @@ export interface EvidenciasConfig {
   /** Dropbox folders the app and the server never read or write, whatever the configuration says. */
   rutasProhibidas?: string[];
   env: {
-    raiz: string;
+    /** Root by name (DPR). */
+    raiz?: string;
+    /**
+     * Root by its fixed Dropbox id («id:…»), which survives moving or renaming the folder (Costa Arauco). Paths are
+     * then kept relative to that root, so nothing stored ever depends on the folder's name or place.
+     */
+    raizId?: string;
     alias: string;
     piloto: string;
     colaParte: string;
@@ -292,7 +301,9 @@ export const PROJECTS: Project[] = [
       ejecutores: ['Visionaria', 'Dictek', 'Santander Import', 'Distribuidora eléctrica', 'COAR', 'Otro (con nombre)'],
       levantamiento: false,
       fibraComunas: [],
-      raizPorDefecto: '/Proyectos/2026-CAR_OPERACIONES',
+      // A label, not a folder: the root is PROYECTO_CAR_DROPBOX_ID (the «COAR-Gestion» folder's fixed id), so the folder
+      // can be moved or renamed in Dropbox without touching the app, the service or anything stored.
+      raizPorDefecto: '/CAR',
       etiquetaZona: 'Frente',
       ejemploPunto: 'Ej. R160-17 o Villa Alegre',
       // The Director jefe ejecutivo del proyecto (CAR-01-ES-003 §4).
@@ -301,7 +312,7 @@ export const PROJECTS: Project[] = [
       // The Sala is never read or written (rule 6 of CAR-01-ES-003).
       rutasProhibidas: ['/Proyectos/2026-Sala_CostaArauco'],
       env: {
-        raiz: 'PROYECTO_CAR_DROPBOX_ROOT',
+        raizId: 'PROYECTO_CAR_DROPBOX_ID',
         alias: 'PROYECTO_CAR_DROPBOX_ALIAS',
         piloto: 'PROYECTO_CAR_PILOTO',
         colaParte: 'PROYECTO_CAR_COLA_PARTE',

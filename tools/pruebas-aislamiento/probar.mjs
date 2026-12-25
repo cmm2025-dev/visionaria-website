@@ -16,7 +16,9 @@ import { chromium } from 'playwright';
 
 const PUERTO = 3199;
 const BASE = `http://localhost:${PUERTO}`;
-const RAIZ_CAR = '/Proyectos/2026-CAR_OPERACIONES';
+// CAR's root goes by the folder's fixed Dropbox id: «/CAR» is only the label every path starts with.
+const RAIZ_CAR = '/CAR';
+const ID_RAIZ_CAR = 'id:_zcv9S0iaooAAAAAAAAAAg';
 const COLA_CAR = `${RAIZ_CAR}/_Colas/Parte diario`;
 
 // Cuentas ficticias. «externo» es una cuenta provisoria de subcontratista en el dominio de la empresa (regla 12).
@@ -62,8 +64,9 @@ const env = {
   PROYECTO_CAR_PANEL_TOKEN: 'car-0123456789abcdef0123456789abcdef',
   EVIDENCIAS_DROPBOX_ROOT: '/Proyectos/2026-DPR-ANF_OPERACIONES',
   EVIDENCIAS_PARTE_COLA: '/Proyectos/2026-DPR-ANF_OPERACIONES/Común/Cola parte diario',
-  PROYECTO_CAR_DROPBOX_ROOT: RAIZ_CAR,
-  PROYECTO_CAR_COLA_PARTE: COLA_CAR,
+  PROYECTO_CAR_DROPBOX_ID: ID_RAIZ_CAR,
+  // Relative to the root, so it follows the root by id.
+  PROYECTO_CAR_COLA_PARTE: '_Colas/Parte diario',
 };
 for (const k of Object.keys(env)) if (env[k] === '') delete env[k];
 
@@ -138,6 +141,18 @@ async function http() {
   ver('sin cola de levantamiento ni alias ni «ver todo»', cfg.levantamientoQueue === null && cfg.alias?.length === 0 && cfg.verTodo === false);
   const cfgDoble = (await pedir(U.externoEnLista, '/api/evidencias/p/costa-arauco/config')).json ?? {};
   ver('el registro manda sobre la lista de terreno', cfgDoble.externo === true && cfgDoble.completo === false, JSON.stringify(cfgDoble));
+
+  console.log('Raíz por identificador (CAR)');
+  const cfgT = (await pedir(U.tcar, '/api/evidencias/p/costa-arauco/config')).json ?? {};
+  ver('la raíz es la etiqueta /CAR', cfgT.root === RAIZ_CAR, cfgT.root);
+  ver('la etiqueta se cambia por el id de la carpeta', (cfgT.alias ?? []).some(a => a.desde === RAIZ_CAR && a.hacia === ID_RAIZ_CAR), JSON.stringify(cfgT.alias));
+  ver('la cola va relativa a la raíz', cfgT.parteQueue === COLA_CAR, cfgT.parteQueue);
+  ver('el externo también trabaja bajo /CAR, sin recibir el id', cfg.root === RAIZ_CAR && cfg.parteQueue === COLA_CAR && cfg.alias?.length === 0, JSON.stringify(cfg));
+  const foto1 = encodeURIComponent(`${RAIZ_CAR}/Ruta 160/Fotos/R160-17/E04/x.jpg`);
+  ver('gestión CAR abre una foto del panel (el servidor busca dónde está)', pasaAutorizacion((await pedir(U.gcar, `/api/intranet/proyectos/costa-arauco/foto?ruta=${foto1}`)).status));
+  ver('el enlace de fotos no sale de la raíz', (await pedir(U.gcar, `/api/intranet/proyectos/costa-arauco/foto?ruta=${encodeURIComponent('/Proyectos/2026-Sala_CostaArauco/x.jpg')}`)).status === 404);
+  ver('el externo no abre fotos del panel', (await pedir(U.externo, `/api/intranet/proyectos/costa-arauco/foto?ruta=${foto1}`)).status === 403);
+  ver('gestión DPR no abre fotos de CAR', (await pedir(U.gdpr, `/api/intranet/proyectos/costa-arauco/foto?ruta=${foto1}`)).status === 403);
 
   console.log('Enlaces de subida (el servidor revisa cada ruta)');
   const foto = `${RAIZ_CAR}/CPD y centros de monitoreo/Fotos/_PILOTO_CAPTURA/CPD-CHI/E02/CAR-CPD-CHI-E02-20270112-101500-1.jpg`;
@@ -287,18 +302,36 @@ async function navegador() {
   await browser.close();
 }
 
-const sitio = spawn(process.execPath, ['node_modules/next/dist/bin/next', 'start', '-p', String(PUERTO)], { env, stdio: ['ignore', 'ignore', 'pipe'] });
+// Without the root's id, CAR must not send anything: sending to the bare label would create a stray «/CAR» folder.
+async function sinId() {
+  console.log('CAR sin el id de su raíz');
+  const c = (await pedir(U.tcar, '/api/evidencias/p/costa-arauco/config')).json ?? {};
+  ver('sin raíz ni cola: la app no envía', c.root === null && c.parteQueue === null, JSON.stringify(c));
+  const foto = `${RAIZ_CAR}/CPD y centros de monitoreo/Fotos/_PILOTO_CAPTURA/CPD-CHI/E02/x.jpg`;
+  ver('y no hay enlaces de subida', (await subida(U.externo, foto)).status === 403);
+  ver('DPR sigue igual', (await pedir(U.tdpr, '/api/evidencias/config')).json?.root === env.EVIDENCIAS_DROPBOX_ROOT);
+}
+
 let salidaError = '';
-sitio.stderr.on('data', d => { salidaError += d; });
+async function conSitio(entorno, pruebas) {
+  const sitio = spawn(process.execPath, ['node_modules/next/dist/bin/next', 'start', '-p', String(PUERTO)], { env: entorno, stdio: ['ignore', 'ignore', 'pipe'] });
+  sitio.stderr.on('data', d => { salidaError += d; });
+  try {
+    await esperarServidor(sitio);
+    await pruebas();
+  } finally {
+    sitio.kill();
+    await new Promise(r => sitio.once('exit', r));
+  }
+}
 try {
-  await esperarServidor(sitio);
-  await http();
-  await navegador();
+  await conSitio(env, async () => { await http(); await navegador(); });
+  const sinIdEnv = { ...env };
+  delete sinIdEnv.PROYECTO_CAR_DROPBOX_ID;
+  await conSitio(sinIdEnv, sinId);
 } catch (error) {
   fallas++;
   console.error('ERROR', error.message, salidaError.slice(-500));
-} finally {
-  sitio.kill();
 }
 console.log(`\n${total - fallas} de ${total} pruebas en verde.`);
 process.exit(fallas ? 1 : 0);

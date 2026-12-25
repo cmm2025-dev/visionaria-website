@@ -74,8 +74,26 @@ class Dropbox:
         self.raiz = None
         self.alias = alias_desde(os.environ.get('PARTE_DROPBOX_ALIAS', ''))
         self.prohibidas = prohibidas_desde(os.environ.get('PARTE_RUTAS_PROHIBIDAS', ''))
+        self._alias_revisados = not (self.alias and self.prohibidas)
+
+    def _revisar_alias(self):
+        """Un alias apunta a un identificador, que puede estar en cualquier parte: antes de la primera operación se
+        revisa dónde está cada uno de verdad, y si cae en una carpeta prohibida no se hace nada."""
+        if self._alias_revisados:
+            return
+        self._alias_revisados = True
+        for prefijo, ident in self.alias:
+            try:
+                real = self.rpc('files/get_metadata', {'path': ident}).get('path_display', '')
+            except Exception:
+                self._alias_revisados = False
+                raise
+            if es_prohibida(real, self.prohibidas):
+                self._alias_revisados = False
+                raise RutaProhibida('El alias %s apunta a una carpeta prohibida: %s' % (prefijo, real))
 
     def vigilar(self, *rutas):
+        self._revisar_alias()
         for ruta in rutas:
             if es_prohibida(ruta, self.prohibidas):
                 raise RutaProhibida('Ruta prohibida (PARTE_RUTAS_PROHIBIDAS): %s' % ruta)
