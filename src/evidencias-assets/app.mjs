@@ -1,14 +1,14 @@
-import {ACTIVITIES,EXECUTORS,PROTOCOL,chileDate,baseName,filename,extensionFor,folderFor,validateCapture,csv,makeZip,randomId} from './core.mjs';
+import {PROYECTO,nombreLocal,rutaApi,rutaArchivo,ACTIVITIES,EXECUTORS,PROTOCOL,chileDate,baseName,filename,extensionFor,folderFor,validateCapture,csv,makeZip,randomId} from './core.mjs';
 import {getAll,putMany,removeMany,database} from './storage.mjs';
 import * as dropbox from './dropbox-client.mjs';
 import {gpsLabel,processImage,withExif,requestFix as sharedRequestFix,datosOriginales} from './media.mjs';
 import {setupLevantamiento,showLevantamiento,contarPendientes,enviarTodoPendiente,masAntiguoPendiente,actualizarOficina,estadoOficina} from './levantamiento.mjs';
 const $=id=>document.getElementById(id),esc=s=>String(s??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
-const KEY='visionaria-evidence-settings-v1';
+const KEY=nombreLocal('visionaria-evidence-settings-v1');
 const chileDateTime=iso=>new Intl.DateTimeFormat('es-CL',{timeZone:'America/Santiago',day:'2-digit',month:'2-digit',year:'numeric',hour:'2-digit',minute:'2-digit'}).format(new Date(iso));
 let pendingFix=null,gpsDeniedWarned=false;
 const requestFix=()=>sharedRequestFix(()=>{if(!gpsDeniedWarned){gpsDeniedWarned=true;toast('Ubicación desactivada: las fotos se guardarán marcadas "Sin GPS".');}});
-let config={root:'/2026-DPR-ANF_OPERACIONES',pilot:true,email:'',parteQueue:null,levantamientoQueue:null};
+let config={root:PROYECTO.raizPorDefecto,pilot:true,email:'',parteQueue:null,levantamientoQueue:null};
 // Only the last "Ejecutó" choice is remembered on the device; name suffixes are fixed by the planilla.
 let lastExecutor='';try{lastExecutor=JSON.parse(localStorage.getItem(KEY)||'{}').executor||''}catch{}
 let points=[],photos=[],draft=[],filter='all',busy=false,toastTimer,previewURLs=[],recordURLs=[],largeURL,storageReady=false;
@@ -65,7 +65,7 @@ async function saveProtocol(){
   busy=false;lockComposer(false);renderDraft();renderRecords();
   if(navigator.onLine)await syncPhotos(rows.map(r=>r.id));
 }
-const locks=(key,fn)=>navigator.locks?navigator.locks.request(key,fn):fn();
+const locks=(key,fn)=>navigator.locks?navigator.locks.request(nombreLocal(key),fn):fn();
 function toast(message){$('toast').textContent=message;$('toast').hidden=false;clearTimeout(toastTimer);toastTimer=setTimeout(()=>$('toast').hidden=true,6500);}
 function formError(message){$('form-error').textContent=message;$('form-error').hidden=!message;}
 function meta(){return{commune:$('commune').value,point:$('point').value,date:$('date').value,activity:$('activity').value,author:$('author').value.trim(),executor:$('executor').value,note:$('note').value.trim()};}
@@ -265,7 +265,7 @@ async function latido(){
   const cuerpo={dispositivo:DISPOSITIVO,etiqueta:(navigator.userAgentData?.platform||navigator.platform||'').slice(0,40),evidencias:pendientesEvidencia(),levantamiento:contarPendientes(),masAntiguo:pendienteDesde()};
   const huella=JSON.stringify([cuerpo.evidencias,cuerpo.levantamiento,cuerpo.masAntiguo]);
   if(huella===ultimoLatido.huella&&Date.now()-ultimoLatido.at<10*60*1000)return;
-  try{const r=await fetch('/api/evidencias/latido',{method:'POST',headers:{'content-type':'application/json'},body:JSON.stringify(cuerpo)});if(r.ok)ultimoLatido={at:Date.now(),huella};}catch{}
+  try{const r=await fetch(rutaApi('latido'),{method:'POST',headers:{'content-type':'application/json'},body:JSON.stringify(cuerpo)});if(r.ok)ultimoLatido={at:Date.now(),huella};}catch{}
 }
 function network(){const online=navigator.onLine,n=totalPendientes();$('network').innerHTML=`<span class="dot ${online?'':'amber'}"></span>${online?'Con señal':'Sin conexión'}${n?` · <strong class="pendientes">${n} pendiente${n===1?'':'s'}</strong>`:''}`;$('network').title=n?'Registros guardados en este teléfono que aún no llegan a la oficina':'';avisoPendientes();estadoDatos();$('preparar').hidden=!online;if(!online)$('preparar-resultado').hidden=true;}
 // Sends what is pending on its own when the signal comes back, when the app opens or returns, and every 5 minutes while
@@ -285,7 +285,7 @@ async function autoEnviar(motivo){
 let configLista=false;
 // How current the office data on this phone is. The office writes its summary every few minutes, so a summary much older
 // than the moment the phone fetched it means the office stopped, not the phone.
-const OFICINA_ATRASADA=30*60*1000,DATOS_VIEJOS=12*60*60*1000,PREPARADO='visionaria-preparado';
+const OFICINA_ATRASADA=30*60*1000,DATOS_VIEJOS=12*60*60*1000,PREPARADO=nombreLocal('visionaria-preparado');
 function cuando(iso){const d=new Date(iso),f=x=>new Intl.DateTimeFormat('en-CA',{timeZone:'America/Santiago'}).format(x),hoy=f(new Date()),ayer=f(new Date(Date.now()-864e5)),dia=f(d);
   const hora=new Intl.DateTimeFormat('es-CL',{timeZone:'America/Santiago',hour:'2-digit',minute:'2-digit',hourCycle:'h23'}).format(d);
   return `${dia===hoy?'hoy':dia===ayer?'ayer':dia.slice(8,10)+'-'+dia.slice(5,7)} ${hora}`;}
@@ -312,7 +312,7 @@ async function preparar(){
   preparando=true;$('preparar').disabled=true;$('preparar').textContent='Preparando…';
   const res=[],paso=(clase,texto)=>res.push({clase,texto});
   try{
-    const sesion=await fetch('/api/evidencias/config',{cache:'no-store'}).then(r=>r.ok).catch(()=>false);
+    const sesion=await fetch(rutaApi('config'),{cache:'no-store'}).then(r=>r.ok).catch(()=>false);
     paso(sesion?'ok':'error',sesion?'Sesión de la Intranet vigente.':'Tu sesión venció: vuelve a iniciar sesión en la Intranet antes de salir.');
     const app=await guardarApp();
     paso(app.ok?'ok':'error',app.ok?'App, catálogo y formularios guardados en el teléfono.':'No se pudo guardar la app para usarla sin señal: recarga la página e inténtalo de nuevo.');
@@ -343,9 +343,9 @@ window.addEventListener('beforeunload',e=>{if(draft.length||protoTotal()||busy){
 document.addEventListener('visibilitychange',()=>{if(!document.hidden&&!busy){refresh().catch(()=>{});renderConnection();setTimeout(()=>autoEnviar('vuelta'),1500);}});
 // The last config this phone got, so the app also opens without signal. A refused session (not ok) is never replaced
 // by it: only a request that could not reach the server is.
-const CONFIG_GUARDADA='visionaria-evidence-config';
+const CONFIG_GUARDADA=nombreLocal('visionaria-evidence-config');
 async function cargarConfig(){
-  try{const response=await fetch('/api/evidencias/config');if(!response.ok)throw new Error('No se pudo verificar tu sesión.');const cfg=await response.json();try{localStorage.setItem(CONFIG_GUARDADA,JSON.stringify(cfg));}catch{}return cfg;}
+  try{const response=await fetch(rutaApi('config'));if(!response.ok)throw new Error('No se pudo verificar tu sesión.');const cfg=await response.json();try{localStorage.setItem(CONFIG_GUARDADA,JSON.stringify(cfg));}catch{}return cfg;}
   catch(error){let g=null;if(error instanceof TypeError){try{g=JSON.parse(localStorage.getItem(CONFIG_GUARDADA)||'null');}catch{}}if(!g)throw error;return g;}
 }
 async function init(){
@@ -356,12 +356,14 @@ async function init(){
   network();
   try{const cfg=await cargarConfig();dropbox.configurarAlias(cfg.alias);config={...config,root:cfg.root,pilot:cfg.pilot,email:cfg.email,parteQueue:cfg.parteQueue??null,levantamientoQueue:cfg.levantamientoQueue??null,verPorUbicar:!!cfg.verPorUbicar,verTodo:!!cfg.verTodo};if(config.parteQueue)$('storage-note').textContent='Los registros locales pertenecen a este navegador. No borres sus datos antes de enviarlos. Cada registro recibido en Dropbox queda en cola para el parte diario de la planilla, y el proceso de la oficina lo escribe en su siguiente pasada.';$('author').value=cfg.email;$('author').disabled=true;}catch(error){formError('No se pudo verificar tu acceso: '+error.message+' Vuelve a iniciar sesión en la Intranet.');$('take-photo').disabled=true;$('add-files').disabled=true;}
   renderConnection();
-  try{const response=await fetch('/api/evidencias/assets/catalogue.json');if(!response.ok)throw new Error('No se pudo cargar el catálogo.');points=await response.json();loadPoints();await database();storageReady=true;await refresh();if(navigator.storage?.persist)navigator.storage.persist().catch(()=>{});}catch(error){formError('No se pudo preparar el almacenamiento o el catálogo. '+error.message);$('take-photo').disabled=true;$('add-files').disabled=true;}
-  await setupLevantamiento({toast,config:()=>config,alCambiar:network}).catch(error=>toast('No se pudo preparar el levantamiento: '+error.message));
+  try{const response=await fetch(rutaArchivo('catalogue.json'));if(!response.ok)throw new Error('No se pudo cargar el catálogo.');points=await response.json();loadPoints();await database();storageReady=true;await refresh();if(navigator.storage?.persist)navigator.storage.persist().catch(()=>{});}catch(error){formError('No se pudo preparar el almacenamiento o el catálogo. '+error.message);$('take-photo').disabled=true;$('add-files').disabled=true;}
+  // A project without survey forms has no «Levantamiento» screen.
+  if(PROYECTO.levantamiento)await setupLevantamiento({toast,config:()=>config,alCambiar:network}).catch(error=>toast('No se pudo preparar el levantamiento: '+error.message));
+  else document.querySelectorAll('[data-view="levantamiento"]').forEach(b=>{b.hidden=true;});
   configLista=!!(config.parteQueue||config.levantamientoQueue);network();setTimeout(()=>autoEnviar('inicio'),2000);
-  // Scoped to /api/evidencias/ so it also controls this page, not only the assets; the old /assets/ registration
-  // never did, so the app could not open without signal.
-  if('serviceWorker'in navigator){navigator.serviceWorker.register('/api/evidencias/assets/sw.js',{scope:'/api/evidencias/'}).catch(()=>{});
-    navigator.serviceWorker.getRegistrations().then(rs=>rs.filter(r=>r.scope.endsWith('/api/evidencias/assets/')).forEach(r=>r.unregister())).catch(()=>{});}
+  // Scoped to the project's base (/api/evidencias/ for DPR, /api/evidencias/p/<slug>/ for the rest) so it also controls
+  // this page, not only the assets; the old /assets/ registration never did, so the app could not open without signal.
+  if('serviceWorker'in navigator){const base=new URL(rutaApi('')).pathname;navigator.serviceWorker.register(rutaArchivo('sw.js'),{scope:base}).catch(()=>{});
+    navigator.serviceWorker.getRegistrations().then(rs=>rs.filter(r=>new URL(r.scope).pathname===base+'assets/').forEach(r=>r.unregister())).catch(()=>{});}
 }
 init();

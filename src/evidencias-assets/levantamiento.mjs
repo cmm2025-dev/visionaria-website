@@ -3,13 +3,13 @@
 // this screen asks for exactly those fields, computes «Control» and, for vía rápida, «Trámite resultante» with the
 // planilla's own rules, saves every change on the device so nothing is lost without signal, and sends one JSON per
 // point to the queue the office service reads.
-import {chileDate,csv,randomId} from './core.mjs';
+import {chileDate,csv,randomId,nombreLocal,rutaApi,rutaArchivo} from './core.mjs';
 import * as dropbox from './dropbox-client.mjs';
 import {gpsLabel,processImage,withExif,requestFix} from './media.mjs';
 import {COMUNAS as COMUNAS_FO,setupFibra,showFibra} from './fibra.mjs';
 
 const $=id=>document.getElementById(id),esc=s=>String(s??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
-const KEY='visionaria-levantamiento-v1',PREFS='visionaria-levantamiento-prefs',OFICINA='visionaria-levantamiento-oficina';
+const KEY=nombreLocal('visionaria-levantamiento-v1'),PREFS=nombreLocal('visionaria-levantamiento-prefs'),OFICINA=nombreLocal('visionaria-levantamiento-oficina');
 const FECHA_BASE=Date.UTC(1899,11,30);
 const ORDEN_CLASIFICACION=['Vía rápida probable','Revisar','Trámite largo probable','Por ubicar'];
 // «Por ubicar» points are seen only by whoever the server allows (prompt of 02-11: Iván Andaur); nobody else lists them.
@@ -130,7 +130,7 @@ function levantoSesion(F){const campo=F.campos.find(c=>c.key==='Levantó'),nombr
 // «generado» is when the office service wrote the summary; «descargado» when this phone last got it. Both are shown,
 // so a phone that has not refreshed and an office that has stopped writing look different.
 async function cargarOficina(){
-  try{const r=await fetch('/api/evidencias/levantamiento',{cache:'no-store'});if(!r.ok)return false;const o=await r.json();
+  try{const r=await fetch(rutaApi('levantamiento'),{cache:'no-store'});if(!r.ok)return false;const o=await r.json();
     o.descargado=new Date().toISOString();
     oficina={generado:o.generado,descargado:o.descargado,puntos:new Map(o.levantamientos.map(x=>[x.codigo,x]))};
     try{localStorage.setItem(OFICINA,JSON.stringify(o))}catch{}
@@ -413,7 +413,7 @@ export function contarPendientes(){return pendientesDeTodo().length;}
 export function masAntiguoPendiente(){let min=null;for(const punto of pendientesDeTodo()){const p=puntos.get(punto.codigo);
   for(const t of [p?.pendienteDesde??p?.updatedAt,...fotos.filter(f=>f.codigo===punto.codigo&&f.status!=='sent').map(f=>f.registeredAt)])if(t&&(!min||t<min))min=t;}
   return min;}
-export async function enviarTodoPendiente(){let enviados=0;for(const p of pendientesDeTodo()){if(!navigator.onLine)break;await enviar(p.codigo,{silencioso:true});if(estadoEnvio(p.codigo).clase==='sent')enviados++;}ctx.alCambiar?.();return enviados;}
+export async function enviarTodoPendiente(){let enviados=0;for(const p of pendientesDeTodo()){if(!navigator.onLine)break;await enviar(p.codigo,{silencioso:true});if(estadoEnvio(p.codigo).clase==='sent')enviados++;}ctx?.alCambiar?.();return enviados;}
 
 // The same columns as the form, by header, so the file can be pasted into the planilla if something fails in the field.
 function descargarCSV(){
@@ -460,7 +460,7 @@ function poblarFiltros(){
 }
 export async function setupLevantamiento(context){
   ctx=context;
-  try{const r=await fetch('/api/evidencias/assets/levantamiento.json');if(!r.ok)throw new Error('No se pudo cargar el formulario de levantamiento.');C=await r.json();}
+  try{const r=await fetch(rutaArchivo('levantamiento.json'));if(!r.ok)throw new Error('No se pudo cargar el formulario de levantamiento.');C=await r.json();}
   catch(error){$('lev-lista').innerHTML=`<p class="form-error">${esc(error.message)}</p>`;return;}
   porCodigo=new Map(C.formularios.flatMap(F=>F.puntos.map(punto=>[punto.codigo,{F,punto}])));
   const guardados=(await all('puntos')).map(migrar).filter(p=>porCodigo.has(p.codigo));guardados.forEach(p=>puntos.set(p.codigo,p));

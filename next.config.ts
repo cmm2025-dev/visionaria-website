@@ -40,6 +40,13 @@ const nextConfig: NextConfig = {
   // Don't advertise the framework version.
   poweredByHeader: false,
 
+  // The Evidencias app's files and each project's data folder (src/evidencias-assets/proyectos/<slug>) are read from
+  // disk by path, which file tracing cannot follow on its own.
+  outputFileTracingIncludes: {
+    '/api/evidencias/**': ['src/evidencias-assets/**/*'],
+    '/api/intranet/panel': ['src/evidencias-assets/**/catalogue.json'],
+  },
+
   async headers() {
     return [
       { source: '/(.*)', headers: securityHeaders },

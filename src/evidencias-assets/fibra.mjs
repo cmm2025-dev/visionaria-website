@@ -4,14 +4,14 @@
 // of «Apoyos» and, at the end, of «Ruta», and computes «Control», «Veredicto» and «Permisos del tramo» with the
 // planilla's own rules (fibra-reglas.mjs). Everything is saved on the phone first; one JSON per record goes to the
 // queue the office service reads. The survey is done from the ground: nobody climbs a pole.
-import {chileDate,randomId} from './core.mjs';
+import {chileDate,randomId,PROYECTO,nombreLocal,rutaApi,rutaArchivo} from './core.mjs';
 import * as dropbox from './dropbox-client.mjs';
 import {gpsLabel,processImage,withExif,requestFix} from './media.mjs';
 import * as R from './fibra-reglas.mjs';
 
 const $=id=>document.getElementById(id),esc=s=>String(s??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
-export const COMUNAS=['Antofagasta','Calama','Tocopilla'];
-const DB='visionaria-fibra-v1';
+export const COMUNAS=PROYECTO.fibraComunas;
+const DB=nombreLocal('visionaria-fibra-v1'),OFICINA_FO=nombreLocal('visionaria-fibra-oficina');
 const BUSQUEDA={radio:15,precision:10};   // §8.3: candidates within 15 m; a fix worse than 10 m asks to confirm by the plate
 const SEGURIDAD='El levantamiento se hace desde el suelo. No se sube a los postes.';
 // The first screen of the pole card (§5.1); the rest of the yellow columns go on the second.
@@ -33,7 +33,7 @@ const del=async(s,ids)=>{const d=await database();return new Promise((ok,ko)=>{c
 
 // --- Contract ------------------------------------------------------------------------------------------------------
 async function cargar(c){
-  if(!contratos[c]){const r=await fetch(`/api/evidencias/assets/fibra_${c}.json`);if(!r.ok)throw new Error('No se pudo cargar la planilla de fibra de '+c+'.');contratos[c]=await r.json();}
+  if(!contratos[c]){const r=await fetch(rutaArchivo(`fibra_${c}.json`));if(!r.ok)throw new Error('No se pudo cargar la planilla de fibra de '+c+'.');contratos[c]=await r.json();}
   K=contratos[c];comuna=c;
   // Rows of each sheet as objects keyed by header (the grey, assignment and engineering columns).
   idx={};for(const [h,H] of Object.entries(K.hojas)){const m=new Map();for(const f of H.filas){const o={_fila:f[0]};H.fijas.forEach((k,i)=>o[k]=f[i+1]);m.set(String(o[H.codigo]),o);}idx[h]=m;}
@@ -74,8 +74,8 @@ function estadoRuta(t){
 let oficinaLeida=0;
 async function cargarOficina(){
   if(Date.now()-oficinaLeida<60000)return;oficinaLeida=Date.now();
-  try{const r=await fetch('/api/evidencias/levantamiento',{cache:'no-store'});if(!r.ok)throw new Error();const o=await r.json();try{localStorage.setItem('visionaria-fibra-oficina',JSON.stringify(o.fibra??[]))}catch{}usarOficina(o.fibra??[]);}
-  catch{try{usarOficina(JSON.parse(localStorage.getItem('visionaria-fibra-oficina')||'[]'));}catch{}}
+  try{const r=await fetch(rutaApi('levantamiento'),{cache:'no-store'});if(!r.ok)throw new Error();const o=await r.json();try{localStorage.setItem(OFICINA_FO,JSON.stringify(o.fibra??[]))}catch{}usarOficina(o.fibra??[]);}
+  catch{try{usarOficina(JSON.parse(localStorage.getItem(OFICINA_FO)||'[]'));}catch{}}
 }
 // A record whose NC code the office reassigned (two phones took the same one) moves to its new code here too, with
 // its photos (the office already renamed them in Dropbox) and every «Siguiente apoyo» that pointed at the old code.

@@ -1,9 +1,10 @@
-const SESSION='visionaria-dropbox-token';
+import {nombreLocal,rutaApi} from './core.mjs';
+const SESSION=nombreLocal('visionaria-dropbox-token');
 const parse=s=>{try{return JSON.parse(s)}catch{return null}};
 function cached(){const s=parse(sessionStorage.getItem(SESSION));return s&&s.expiresAt>Date.now()+60000?s:null;}
 async function ensureToken(){
   const s=cached();if(s)return s;
-  const res=await fetch('/api/evidencias/dropbox-token');
+  const res=await fetch(rutaApi('dropbox-token'));
   const data=await res.json().catch(()=>({}));
   if(!res.ok){if(res.status===401)throw new Error('Tu sesión expiró. Vuelve a iniciar sesión en la Intranet.');throw new Error(data.error??'No se pudo conectar con Dropbox.');}
   sessionStorage.setItem(SESSION,JSON.stringify(data));

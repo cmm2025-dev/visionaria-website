@@ -1,9 +1,12 @@
 import { notFound } from 'next/navigation';
+import { getProject } from '@/lib/projects';
 import PanelClient from './PanelClient';
 
-// The executive panel reads the DPR Antofagasta parte diario; other projects don't have one yet.
+// Every project whose office service pushes a summary (a `panel` block in src/lib/projects.ts) has its executive panel.
 export default async function ProjectPanelPage({ params }: { params: Promise<{ locale: string; slug: string }> }) {
   const { locale, slug } = await params;
-  if (slug !== 'dpr-antofagasta') notFound();
-  return <PanelClient locale={locale} />;
+  const project = getProject(slug);
+  if (!project?.panel) notFound();
+  const etapas = (project.evidencias?.actividades ?? []).filter(([, , tipo]) => tipo === 'Etapa').map(([label]) => label);
+  return <PanelClient locale={locale} slug={project.slug} nombre={project.name} comunas={project.comunas} etapas={etapas} />;
 }

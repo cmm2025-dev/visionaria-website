@@ -9,7 +9,10 @@ import { personaVigente } from '@/lib/personas';
  * several vars so a project can keep a legacy list while moving to its own. Intranet admins get the
  * management role on every project; field work (which uploads under their name) still needs the list.
  *
- * To add a project: add an entry below and create its PROYECTO_<CODIGO>_<ROL> vars in Vercel.
+ * To add a project: add an entry below and create its PROYECTO_<CODIGO>_<ROL> vars in Vercel. A project with field
+ * work also gets an `evidencias` block (its own Evidencias app at /api/evidencias/p/<slug>/app, its data folder, its
+ * Dropbox folders) and, with an executive panel, a `panel` block (its own ingest token and encrypted store).
+ * docs/arquitectura-control-y-seguimiento.md walks through it.
  */
 
 export type ProjectRole = 'tecnico' | 'gestion' | 'calidad' | 'personas';
@@ -44,6 +47,53 @@ export interface Project {
   adminPersonas: string[];
   comunas: string[];
   modules: ProjectModule[];
+  evidencias?: EvidenciasConfig;
+  panel?: PanelConfig;
+}
+
+/** One activity of the parte diario: its label and file slug mirror the planilla's «Listas» sheet. */
+export type Actividad = [label: string, slug: string, tipo: 'Etapa' | 'Novedad'];
+
+/**
+ * A project's Evidencias app. Settings that change per deployment are read from env vars, by the names given here, so
+ * DPR keeps its original EVIDENCIAS_* vars and a new project uses its own PROYECTO_<CODIGO>_* vars.
+ */
+export interface EvidenciasConfig {
+  /**
+   * DPR's app is served at /api/evidencias/* with the storage names phones already have; every other project at
+   * /api/evidencias/p/<slug>/*, with its own names on the phone, so one phone can work for two projects.
+   */
+  legado?: boolean;
+  /** Folder under src/evidencias-assets with catalogue.json, levantamiento.json and fibra_<Comuna>.json. */
+  datos: string;
+  actividades: Actividad[];
+  ejecutores: string[];
+  /** Offers the «Levantamiento» screen (needs levantamiento.json in the data folder). */
+  levantamiento: boolean;
+  /** Comunas with a fiber survey (fibra_<Comuna>.json in the data folder); empty for none. */
+  fibraComunas: string[];
+  /** Dropbox root the app shows before the config arrives. */
+  raizPorDefecto: string;
+  /** Who sees everything in the app («Por ubicar» points included), besides management. */
+  verTodo: string[];
+  env: {
+    raiz: string;
+    alias: string;
+    piloto: string;
+    colaParte: string;
+    colaLevantamiento: string;
+    verTodo: string;
+    /** Own Dropbox app; unset vars fall back to the shared DROPBOX_APP_KEY/APP_SECRET/REFRESH_TOKEN. */
+    dropbox?: { appKey: string; appSecret: string; refreshToken: string };
+  };
+}
+
+/** A project's executive panel: the office service pushes its summary with this token, which also encrypts it. */
+export interface PanelConfig {
+  /** Env var with the ingest token (32+ characters), different for every project. */
+  tokenEnv: string;
+  /** DPR keeps the blob names it had before projects were separated. */
+  legado?: boolean;
 }
 
 export const PROJECTS: Project[] = [
@@ -84,11 +134,48 @@ export const PROJECTS: Project[] = [
         roles: ['gestion'],
       },
     ],
+    evidencias: {
+      legado: true,
+      datos: '',
+      // Labels and slugs mirror the planilla de terreno (sheet «Listas», columns Hecho and Archivo): the planilla
+      // rebuilds each photo name from them, so any drift here leaves the photo unmatched.
+      actividades: [
+        ['Excavación', 'excavacion', 'Etapa'], ['Hormigón', 'hormigon', 'Etapa'], ['Izaje', 'izaje', 'Etapa'], ['Grout', 'grout', 'Etapa'],
+        ['Preempalme', 'preempalme', 'Etapa'], ['Conexión eléctrica', 'conexion', 'Etapa'], ['Montaje tecnología', 'montaje', 'Etapa'],
+        ['Fusión FO', 'fusion', 'Etapa'], ['Operativo', 'operativo', 'Etapa'],
+        ['Bloqueo', 'bloqueo', 'Novedad'], ['Accidente o incidente', 'incidente', 'Novedad'], ['Permiso o inspección', 'permiso', 'Novedad'],
+        ['Interferencia', 'interferencia', 'Novedad'], ['Vecinos o comunidad', 'vecinos', 'Novedad'], ['Clima', 'clima', 'Novedad'],
+        ['Material o equipo', 'material', 'Novedad'], ['Visita o reunión', 'visita', 'Novedad'], ['Otro', 'otro', 'Novedad'],
+      ],
+      ejecutores: ['Equipo propio', 'Cuadrilla OOCC propia', 'Contratista OOCC', 'Contratista fibra', 'Contratista eléctrico', 'Distribuidora', 'Otro'],
+      levantamiento: true,
+      fibraComunas: ['Antofagasta', 'Calama', 'Tocopilla'],
+      raizPorDefecto: '/2026-DPR-ANF_OPERACIONES',
+      // Iván Andaur assigns the survey.
+      verTodo: ['iandaur@visionaria.cl'],
+      env: {
+        raiz: 'EVIDENCIAS_DROPBOX_ROOT',
+        alias: 'EVIDENCIAS_DROPBOX_ALIAS',
+        piloto: 'EVIDENCIAS_PILOT_MODE',
+        colaParte: 'EVIDENCIAS_PARTE_COLA',
+        colaLevantamiento: 'EVIDENCIAS_LEVANTAMIENTO_COLA',
+        verTodo: 'EVIDENCIAS_VER_TODO_EMAILS',
+      },
+    },
+    panel: { tokenEnv: 'PANEL_INGEST_TOKEN', legado: true },
   },
 ];
 
 export function getProject(slug: string): Project | undefined {
   return PROJECTS.find(p => p.slug === slug);
+}
+
+/** The project the Evidencias app at /api/evidencias/* (without /p/<slug>) belongs to. */
+export const PROYECTO_EVIDENCIAS_LEGADO = 'dpr-antofagasta';
+
+/** Where a project's Evidencias app lives: the page is <base>/app, its files <base>/assets/<file>. */
+export function evidenciasBase(project: Project): string {
+  return project.evidencias?.legado ? '/api/evidencias' : `/api/evidencias/p/${project.slug}`;
 }
 
 export function projectRoles(email: string, project: Project): ProjectRole[] {
