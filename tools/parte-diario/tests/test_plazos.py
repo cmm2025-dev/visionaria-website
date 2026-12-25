@@ -97,6 +97,33 @@ class TiposDePlazo(unittest.TestCase):
         self.assertFalse(plazos.calcular(C['CTAIMA'], D(2027, 3, 1), FERIADOS)['notas'])
 
 
+class Feriados2028(unittest.TestCase):
+    """Los feriados de 2028 cargados en el ejemplo de Costa Arauco (calculados con las leyes vigentes, 25-12-2026)."""
+    @classmethod
+    def setUpClass(cls):
+        import json
+        ruta = os.path.join(os.path.dirname(__file__), '..', 'ejemplos', 'costa-arauco', 'proyecto.json')
+        with open(ruta, encoding='utf-8') as fh:
+            cls.F = plazos.Feriados.del_proyecto(json.load(fh))
+
+    def test_estan_los_16_y_12_descuentan(self):
+        self.assertEqual(len([d for d in self.F.dias if d.year == 2028]), 16)
+        self.assertEqual(len([d for d in self.F.dias if d.year == 2028 and d.weekday() < 5]), 12)
+
+    def test_fiestas_patrias(self):
+        # Desde el viernes 15-09-2028: lunes 18 y martes 19 son feriados → miércoles 20, jueves 21, viernes 22.
+        self.assertEqual(plazos.sumar_habiles(D(2028, 9, 15), 3, self.F), D(2028, 9, 22))
+
+    def test_traslados(self):
+        for d in (D(2028, 6, 26), D(2028, 10, 9), D(2028, 10, 27)):        # San Pedro y San Pablo, 12 de octubre, 31 de octubre
+            self.assertFalse(self.F.habil(d), d)
+        for d in (D(2028, 6, 29), D(2028, 10, 12), D(2028, 10, 31)):        # sus fechas originales son hábiles
+            self.assertTrue(self.F.habil(d), d)
+
+    def test_sin_aviso_en_2028(self):
+        self.assertFalse(plazos.calcular(C['CTAIMA'], D(2028, 3, 1), self.F)['notas'])
+
+
 class SemaforoYAlertas(unittest.TestCase):
     """Criterio interno: días hábiles que faltan (la fecha límite misma sigue al contrato)."""
     # Viernes 21-05-2027 es feriado en los datos de prueba; límite: viernes 28-05-2027.
