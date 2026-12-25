@@ -436,6 +436,8 @@ def resumen_libro(conn, cfg=None, hoy=None):
     hoy = hoy or hoy_chile()
     feriados = cfg['feriados']
     corregidos = {r['folio']: r['detalle'].get('folio') for r in conn.execute("SELECT folio, detalle FROM com_eventos WHERE clase='correccion'").fetchall()}
+    # El registro de terreno (hecho o instrucción, E2.5) que abrió el folio, para verlo en su ficha.
+    registros = {r['folio']: r['datos'] for r in conn.execute('SELECT folio, datos FROM hechos').fetchall()}
     folios = []
     for f in conn.execute('SELECT * FROM comunicaciones ORDER BY registrado_en DESC, folio DESC').fetchall():
         estado, vencida = estado_actual(conn, f['folio'])
@@ -459,7 +461,7 @@ def resumen_libro(conn, cfg=None, hoy=None):
             'corrige': f['corrige'], 'corregido_por': corregidos.get(f['folio']),
             'revisar': bool(rel.get('revisar_tema') or (rel.get('correspondencia') or {}).get('revisar')),
             'fecha_efecto': (rel.get('correspondencia') or {}).get('fecha_efecto'),
-            'eventos': eventos, 'documentos': documentos,
+            'eventos': eventos, 'documentos': documentos, 'registro': registros.get(f['folio']),
         })
     solicitudes = [{**r, 'procesado_en': _iso(r['procesado_en'])} for r in conn.execute(
         'SELECT id, accion, por, folio, estado, motivo, procesado_en FROM com_solicitudes ORDER BY procesado_en DESC LIMIT 200').fetchall()]
@@ -601,3 +603,5 @@ def pasada(dbx, conn):
     if marcadas:
         log.info('Libro: vencidas %s', ', '.join(marcadas))
     alertas(conn, cfg=cfg)
+    from . import hechos
+    hechos.pasada(dbx, conn)

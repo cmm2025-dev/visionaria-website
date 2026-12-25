@@ -144,6 +144,21 @@ async function http() {
   const cfgDoble = (await pedir(U.externoEnLista, '/api/evidencias/p/costa-arauco/config')).json ?? {};
   ver('el registro manda sobre la lista de terreno', cfgDoble.externo === true && cfgDoble.completo === false, JSON.stringify(cfgDoble));
 
+  console.log('Hechos e instrucciones (personal del proyecto, nunca externos)');
+  ver('el externo no recibe la cola de hechos', !('hechosQueue' in cfg) && !('hechosFolder' in cfg), JSON.stringify(cfg));
+  const cfgH = (await pedir(U.tcar, '/api/evidencias/p/costa-arauco/config')).json ?? {};
+  ver('terreno CAR recibe la cola y la carpeta de hechos', cfgH.hechosQueue === `${RAIZ_CAR}/Nucleo/Colas/Hechos` && cfgH.hechosFolder === `${RAIZ_CAR}/Nucleo/Hechos`, JSON.stringify(cfgH));
+  const HECHO_ID = '0123abcd-0000-4000-8000-000000000001';
+  const archivoHecho = `${RAIZ_CAR}/Nucleo/Hechos/_PILOTO/2027-03/${HECHO_ID}/CAR-HECHO-0123abcd-1.jpg`;
+  const registroHecho = `${RAIZ_CAR}/Nucleo/Colas/Hechos/_PILOTO/${HECHO_ID}.json`;
+  ver('terreno CAR sube la foto de un hecho', pasaAutorizacion((await subida(U.tcar, archivoHecho)).status));
+  ver('y su registro a la cola', pasaAutorizacion((await subida(U.tcar, registroHecho)).status));
+  ver('gestión CAR también', pasaAutorizacion((await subida(U.gcar, registroHecho)).status));
+  ver('el externo no sube a hechos', (await subida(U.externo, archivoHecho)).status === 403 && (await subida(U.externo, registroHecho)).status === 403);
+  ver('un PDF de documento sí; un ejecutable no', pasaAutorizacion((await subida(U.tcar, archivoHecho.replace('.jpg', '.pdf'))).status) && (await subida(U.tcar, archivoHecho.replace('.jpg', '.exe'))).status === 403);
+  ver('fuera de la carpeta piloto en modo piloto, no', (await subida(U.tcar, registroHecho.replace('/_PILOTO', ''))).status === 403);
+  ver('una ruta con más niveles, no', (await subida(U.tcar, `${RAIZ_CAR}/Nucleo/Hechos/_PILOTO/2027-03/${HECHO_ID}/otra/x.jpg`)).status === 403);
+
   console.log('Raíz por identificador (CAR)');
   const cfgT = (await pedir(U.tcar, '/api/evidencias/p/costa-arauco/config')).json ?? {};
   ver('la raíz es la etiqueta /CAR', cfgT.root === RAIZ_CAR, cfgT.root);
@@ -280,6 +295,27 @@ async function navegador() {
   ver('«Ejecutó» es la lista publicada', JSON.stringify(await page.$$eval('#executor option', os => os.map(o => o.value).filter(Boolean))) === '["Visionaria","Dictek","Santander Import","Distribuidora eléctrica","COAR","Otro"]');
   ver('sin «GENERAL» ni novedades', !(await page.$$eval('#point option', os => os.map(o => o.value))).includes('GENERAL'));
 
+  console.log('Pantalla «Hechos e instrucciones»');
+  ver('terreno CAR ve «Hechos e instrucciones»', await page.isVisible('nav [data-view="hechos"]'));
+  const antesHecho = pedidos.length;
+  await page.click('nav [data-view="hechos"]');
+  await page.selectOption('#hf-zona', 'R160');
+  await page.selectOption('#hf-ubicaciones', ['R160-05', 'R160-06']);
+  await page.selectOption('#hf-tipo', 'Falla energética');
+  await page.fill('#hf-descripcion', 'Corte de energía de la distribuidora');
+  const [selHecho] = await Promise.all([page.waitForEvent('filechooser'), page.click('#hf-galeria')]);
+  await selHecho.setFiles(PNG);
+  await page.waitForTimeout(800);
+  await page.click('#hf-guardar');
+  await page.waitForTimeout(3000);
+  ver('el hecho queda en el dispositivo', (await page.textContent('#hechos-mios')).includes('Falla energética'));
+  // Without Dropbox here the first link fails: the record stays on the device, pending, with the reason.
+  ver('pide enlace para su foto y, sin Dropbox, queda pendiente', pedidos.includes('/api/evidencias/p/costa-arauco/subida') && (await page.textContent('#hechos-mios')).includes('Pendiente de envío'));
+  await page.click('.hechos-tabs label:nth-child(2)');
+  await page.selectOption('#hf-forma', 'verbal');
+  ver('una instrucción verbal recuerda pedirla por escrito', await page.isVisible('#hf-verbal'));
+  await page.click('nav [data-view="capture"]');
+
   console.log('Guardar un registro en el teléfono');
   const registros = nombre => page.evaluate(nombre => new Promise(ok => {
     const r = indexedDB.open(nombre);
@@ -316,6 +352,7 @@ async function navegador() {
 
   await abrir(U.externo, '/api/evidencias/p/costa-arauco/app');
   ver('el externo solo ve su frente', JSON.stringify((await leer()).zonas) === '["CPD"]');
+  ver('el externo no ve «Hechos e instrucciones»', !(await page.isVisible('nav [data-view="hechos"]')));
   await page.selectOption('#point', 'CPD-CHI');
   await page.selectOption('#activity', 'Montaje');
   await page.selectOption('#executor', 'Dictek');
@@ -417,6 +454,10 @@ async function paginaComunicaciones() {
       folio({ folio: 'COAR-GGCA-072/26', sentido: 'entrante', tema: 'Otro', asunto: '[SCCA 04-DS150][Costa Arauco][CL][Otro] Suscripción del contrato · autorización de subcontratistas', estado: 'Recibida',
         remitente: 'persona@costarauco.cl', revisar: true, fecha_efecto: '2026-12-24T14:41:11+00:00', origen: 'correspondencia',
         documentos: [{ nombre: 'correo.msg', sha256: 'a'.repeat(64), ruta: '/CAR/Entrada/Correspondencia/correo.msg', bytes: 538112, registrado_en: '2027-01-05T15:00:00Z' }] }),
+      folio({ folio: 'CAR-INT-0002', sentido: 'interno', tipo: 'INT', tema: 'Energía', asunto: '[SCCA 04-DS150][Costa Arauco][INT][Energía] Hecho: Falla energética en R160-05 · CAR-INT-0002',
+        estado: 'Registrada', limite: '2027-01-12', semaforo: 'amarillo', habiles_restantes: 3, origen: 'hecho',
+        registro: { id: 'h1', clase: 'hecho', registrado_por: U.tcar, zona: 'R160', ubicaciones: ['R160-05'],
+          hecho: { tipo: 'Falla energética', efecto: 'plazo', inicio: '2027-01-07T11:00:00Z', termino: null, dias_estimados: 2, actividades: 'E07', testigos: null, descripcion: 'Corte de la distribuidora' } } }),
       folio({ folio: 'CAR-INT-0001', sentido: 'interno', tipo: 'INT', tema: 'Clima', asunto: '[SCCA 04-DS150][Costa Arauco][INT][Clima] Detención por viento · CAR-INT-0001', estado: 'Respondida o cerrada', semaforo: 'cerrado' }),
     ],
     solicitudes: [],
@@ -440,7 +481,7 @@ async function paginaComunicaciones() {
   await page.goto(BASE + '/es/intranet/proyectos/costa-arauco/comunicaciones', { waitUntil: 'networkidle' });
   await page.waitForTimeout(1000);
   const filas = await page.$$eval('tbody tr', t => t.map(r => r.querySelector('td')?.textContent?.trim()));
-  ver('abiertas primero, la más urgente arriba; la cerrada no aparece', JSON.stringify(filas) === '["CAR-CL-0001","COAR-GGCA-072/26"]', JSON.stringify(filas));
+  ver('abiertas primero, la más urgente arriba; la cerrada no aparece', JSON.stringify(filas) === '["CAR-CL-0001","CAR-INT-0002","COAR-GGCA-072/26"]', JSON.stringify(filas));
   ver('el semáforo dice los días hábiles', (await page.textContent('tbody tr')).includes('1 día hábil'));
   await page.fill('input[placeholder^="Folio"]', 'subcontratistas');
   ver('la búsqueda filtra', (await page.$$('tbody tr')).length === 1);
@@ -454,6 +495,8 @@ async function paginaComunicaciones() {
   ver('cambiar estado envía la solicitud', JSON.stringify(enviadas[0]) === JSON.stringify({ accion: 'estado', folio: 'CAR-CL-0001', nuevo: 'Firma del Administrador', detalle: {} }), JSON.stringify(enviadas));
   ver('y queda «En cola» hasta que vuelva el resultado', (await page.textContent('body')).includes('En cola'));
   await page.click('tbody tr:nth-child(2)');
+  ver('la ficha de un hecho muestra lo registrado en terreno', (await page.textContent('body')).includes('Hecho registrado en terreno') && (await page.textContent('body')).includes('Corte de la distribuidora'));
+  await page.click('tbody tr:nth-child(3)');
   ver('una entrante sin codificación se marca para revisar', (await page.textContent('body')).includes('debe revisar su tipo y su tema'));
   ver('el documento abre por el servidor (raíz por id)', (await page.getAttribute('a[href*="/foto?ruta="]', 'href'))?.includes(encodeURIComponent('/CAR/Entrada/Correspondencia/correo.msg')));
   await page.click('text=Registrar comunicación');

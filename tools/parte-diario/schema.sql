@@ -266,6 +266,24 @@ CREATE TABLE IF NOT EXISTS com_solicitudes (
   motivo          text,
   procesado_en    timestamptz NOT NULL DEFAULT clock_timestamp()
 );
+-- Hechos e instrucciones (E2.5): lo que registra la app de terreno; cada uno abre su folio en el libro.
+CREATE TABLE IF NOT EXISTS hechos (
+  id              text PRIMARY KEY,            -- el del registro de la app (una sola vez)
+  clase           text NOT NULL CHECK (clase IN ('hecho', 'instruccion')),
+  datos           jsonb NOT NULL,              -- el registro validado
+  folio           text NOT NULL REFERENCES comunicaciones (folio),
+  registrado_por  text NOT NULL,
+  registrado_en   timestamptz NOT NULL,        -- en el teléfono
+  recibido_en     timestamptz NOT NULL DEFAULT clock_timestamp(),
+  huella          text NOT NULL
+);
+CREATE TABLE IF NOT EXISTS hecho_envios (
+  hecho_id        text NOT NULL REFERENCES hechos (id),
+  aviso           text NOT NULL,               -- creado / 20_dias
+  enviado_en      timestamptz NOT NULL DEFAULT clock_timestamp(),
+  resultado       text,
+  PRIMARY KEY (hecho_id, aviso)
+);
 CREATE OR REPLACE FUNCTION com_solo_agregar() RETURNS trigger LANGUAGE plpgsql AS $$
 BEGIN
   RAISE EXCEPTION 'El libro de comunicaciones es de solo agregar: % en % no está permitido.', TG_OP, TG_TABLE_NAME;
@@ -282,6 +300,10 @@ DROP TRIGGER IF EXISTS com_correspondencia_sin_truncar ON com_correspondencia;
 CREATE TRIGGER com_correspondencia_sin_truncar BEFORE TRUNCATE ON com_correspondencia FOR EACH STATEMENT EXECUTE FUNCTION com_solo_agregar();
 DROP TRIGGER IF EXISTS com_solicitudes_solo_agregar ON com_solicitudes;
 CREATE TRIGGER com_solicitudes_solo_agregar BEFORE UPDATE OR DELETE ON com_solicitudes FOR EACH ROW EXECUTE FUNCTION com_solo_agregar();
+DROP TRIGGER IF EXISTS hechos_solo_agregar ON hechos;
+CREATE TRIGGER hechos_solo_agregar BEFORE UPDATE OR DELETE ON hechos FOR EACH ROW EXECUTE FUNCTION com_solo_agregar();
+DROP TRIGGER IF EXISTS hechos_sin_truncar ON hechos;
+CREATE TRIGGER hechos_sin_truncar BEFORE TRUNCATE ON hechos FOR EACH STATEMENT EXECUTE FUNCTION com_solo_agregar();
 DROP TRIGGER IF EXISTS comunicaciones_sin_truncar ON comunicaciones;
 CREATE TRIGGER comunicaciones_sin_truncar BEFORE TRUNCATE ON comunicaciones FOR EACH STATEMENT EXECUTE FUNCTION com_solo_agregar();
 DROP TRIGGER IF EXISTS com_eventos_sin_truncar ON com_eventos;

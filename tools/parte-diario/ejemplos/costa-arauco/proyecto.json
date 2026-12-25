@@ -17,6 +17,10 @@
     "plazos": [
       "cmejias@visionaria.cl",
       "iandaur@visionaria.cl"
+    ],
+    "hechos": [
+      "cmejias@visionaria.cl",
+      "iandaur@visionaria.cl"
     ]
   },
   "feriados": [
@@ -134,6 +138,21 @@
       "FW:",
       "FWD:",
       "TR:"
+    ]
+  },
+  "hechos": {
+    "cola": "/CAR/Nucleo/Colas/Hechos",
+    "tipos": [
+      "Entorpecimiento de la CENCO o de una comisaría",
+      "Falla energética",
+      "Incendio",
+      "Acto de terceros",
+      "Caso fortuito o fuerza mayor",
+      "Clima",
+      "Distribuidora",
+      "Terreno o recinto no disponible",
+      "Interferencia no catastrada",
+      "Otro"
     ]
   }
 }

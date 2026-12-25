@@ -182,6 +182,13 @@ estado, plazo vigente, semáforo en días hábiles, historia y documentos, y el 
 muestra solo a gestión y deja cada alta, cambio de estado o nota como una solicitud firmada en `libro.cola`; el servicio
 la aplica o la rechaza en su ciclo. El servicio nunca expone la base.
 
+### Hechos e instrucciones
+
+Con el bloque `hechos` de `proyecto.json` (cola y tipos) y el rol `destinatarios.hechos`, el servicio lee en cada pasada
+del libro la cola de hechos que deja la app (y su `_PILOTO`): valida cada registro, le abre su folio y su plazo en el
+libro, agrega sus fotos y documentos con su huella y avisa por correo INT (sin el texto libre). A los 20 días del inicio
+de un hecho con efecto en plazo, si su folio sigue abierto, avisa que la solicitud de ampliación vence el día 30.
+
 ### Correspondencia
 
 En cada pasada del libro, el servicio lee `Entrada/Correspondencia/` (con sus subcarpetas, sin «Reemplazadas») sin mover

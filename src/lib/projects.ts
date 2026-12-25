@@ -133,6 +133,11 @@ export interface EvidenciasConfig {
   /** Dropbox folders the app and the server never read or write, whatever the configuration says. */
   rutasProhibidas?: string[];
   /**
+   * Hechos e instrucciones (Costa Arauco, ES-001 §7): the app's screen for field staff and management (never external
+   * accounts). Folders relative to the root (by id): `cola` gets one JSON per record, `carpeta` its photos and documents.
+   */
+  hechos?: { cola: string; carpeta: string; tipos: string[] };
+  /**
    * No phone ever holds a Dropbox credential: every upload, staff included, goes through a one-file link the server
    * issues after checking the role, company and zone (Costa Arauco, CAR-01-ES-003 rule 13). The token route refuses.
    */
@@ -318,6 +323,13 @@ export const PROJECTS: Project[] = [
       // account cannot reach them either; this is the second lock.
       rutasProhibidas: ['/Proyectos/2026-Sala_CostaArauco', '/Proyectos/2026-CAR_OPERACIONES'],
       soloEnlaces: true,
+      // The same queue and types as «hechos» in the service's proyecto.json.
+      hechos: {
+        cola: 'Nucleo/Colas/Hechos',
+        carpeta: 'Nucleo/Hechos',
+        tipos: ['Entorpecimiento de la CENCO o de una comisaría', 'Falla energética', 'Incendio', 'Acto de terceros', 'Caso fortuito o fuerza mayor',
+          'Clima', 'Distribuidora', 'Terreno o recinto no disponible', 'Interferencia no catastrada', 'Otro'],
+      },
       env: {
         raizId: 'PROYECTO_CAR_DROPBOX_ID',
         // The app's technical Dropbox account (CAR-01-ES-003 §3.4), member only of the app's folder.

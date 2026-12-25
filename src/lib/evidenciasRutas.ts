@@ -33,6 +33,7 @@ const CODIGO: Record<string, string> = {
   'dropbox-client.mjs': JS,
   'fibra.mjs': JS,
   'fibra-reglas.mjs': JS,
+  'hechos.mjs': JS,
   'styles.css': 'text/css; charset=utf-8',
   'icon.svg': 'image/svg+xml',
 };
@@ -111,6 +112,8 @@ async function proyectoModulo(project: ConEvidencias): Promise<string> {
     levantamiento: e.levantamiento,
     fibraComunas: e.fibraComunas,
     raizPorDefecto: e.raizPorDefecto,
+    etiquetaZona: e.etiquetaZona,
+    hechos: e.hechos ? { tipos: e.hechos.tipos } : null,
     capturaPorEtapas: c.capturaPorEtapas,
     // Paths are stored relative to the root's label, never as Dropbox names them (see EvidenciasConfig.env.raizId).
     raizPorId: !!e.env.raizId,
@@ -247,7 +250,18 @@ export async function configApp(req: NextRequest, slug: string) {
     // Aliases only matter to a phone that calls Dropbox itself (with a token); with links the server applies them.
     alias: completo && !project.evidencias.soloEnlaces ? evidenciasAlias(project) : [],
     verPorUbicar: todo,
+    // Hechos e instrucciones: field staff and management of the project, never an external account (ES-003 §4).
+    ...(raiz && puedeHechos(project, acceso) ? {
+      hechosQueue: `${raiz}/${project.evidencias.hechos!.cola.replace(/^\/+|\/+$/g, '')}`,
+      hechosFolder: `${raiz}/${project.evidencias.hechos!.carpeta.replace(/^\/+|\/+$/g, '')}`,
+    } : {}),
   });
+}
+
+/** Who registers hechos e instrucciones: the project's field staff and management, never an external account. */
+function puedeHechos(project: ConEvidencias, acceso: AccesoEvidencias): boolean {
+  return !!project.evidencias.hechos && acceso.completo && !acceso.externo
+    && (hasProjectRole(acceso.email, project.slug, 'tecnico') || hasProjectRole(acceso.email, project.slug, 'gestion'));
 }
 
 /**
@@ -310,6 +324,8 @@ export async function estadoLevantamiento(req: NextRequest, slug: string) {
 const ARCHIVO_FOTO = /^[A-Za-z0-9._-]{1,120}\.(jpe?g|png|webp|heic|heif)$/i;
 const ARCHIVO_REGISTRO = /^[A-Za-z0-9._-]{1,150}\.json$/i;
 const PILOTO_FOTOS = '_PILOTO_CAPTURA';
+const ID_HECHO = /^[A-Za-z0-9-]{8,64}$/;
+const ARCHIVO_HECHO = /^[A-Za-z0-9._-]{1,120}\.(jpe?g|png|webp|heic|heif|pdf)$/i;
 const PILOTO_COLA = '_PILOTO';
 
 /** The zones a person may send to: an external supervisor its own; staff, every zone of the project. */
@@ -336,6 +352,23 @@ async function motivoRutaSubida(project: ConEvidencias, acceso: AccesoEvidencias
   // The same catalogue and stages the app is offered (published in the Núcleo, or the bundled copy).
   const { catalogo, capturaPorEtapas: etapas } = await datosCaptura(project);
   const minus = ruta.toLowerCase();
+  const hechos = project.evidencias.hechos;
+  if (raiz && hechos) {
+    // Hechos e instrucciones: <carpeta>/[_PILOTO/]<AAAA-MM>/<id>/<archivo> and <cola>/[_PILOTO/]<id>.json.
+    for (const [base, archivo] of [[hechos.carpeta, true], [hechos.cola, false]] as const) {
+      const prefijo = `${raiz}/${base.replace(/^\/+|\/+$/g, '')}/`;
+      if (!minus.startsWith(prefijo.toLowerCase())) continue;
+      if (!puedeHechos(project, acceso)) return 'Solo el personal del proyecto registra hechos e instrucciones.';
+      const partes = ruta.slice(prefijo.length).split('/');
+      if ((partes[0] === PILOTO_COLA) !== piloto) return piloto ? 'En modo piloto, los hechos van a _PILOTO.' : 'La carpeta piloto no está activa.';
+      if (piloto) partes.shift();
+      if (archivo) {
+        return partes.length === 3 && /^\d{4}-\d{2}$/.test(partes[0]) && ID_HECHO.test(partes[1]) && ARCHIVO_HECHO.test(partes[2])
+          ? null : 'La ruta del archivo del hecho no es válida.';
+      }
+      return partes.length === 1 && ARCHIVO_REGISTRO.test(partes[0]) ? null : 'El nombre del registro no es válido.';
+    }
+  }
   if (raiz && etapas) {
     // Capture by stages: <carpetaFotos>/[_PILOTO_CAPTURA/]<zona>/<ubicación>/<etapa>/<foto>.
     const fotos = `${raiz}/${etapas.carpetaFotos.replace(/^\/+|\/+$/g, '')}/`;

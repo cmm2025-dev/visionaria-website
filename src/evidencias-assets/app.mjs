@@ -2,6 +2,7 @@ import {PROYECTO,nombreLocal,rutaApi,rutaArchivo,baseNombreEtapa,carpetaEtapa,et
 import {getAll,putMany,removeMany,database} from './storage.mjs';
 import * as dropbox from './dropbox-client.mjs';
 import {gpsLabel,processImage,withExif,requestFix as sharedRequestFix,datosOriginales} from './media.mjs';
+import {setupHechos,showHechos,enviarHechos} from './hechos.mjs';
 import {setupLevantamiento,showLevantamiento,contarPendientes,enviarTodoPendiente,masAntiguoPendiente,actualizarOficina,estadoOficina} from './levantamiento.mjs';
 const $=id=>document.getElementById(id),esc=s=>String(s??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
 const KEY=nombreLocal('visionaria-evidence-settings-v1');
@@ -147,7 +148,7 @@ function renderDraft(){
 }
 // Without signal nothing reaches Dropbox: say so instead of «conectado», and say where the records wait.
 function renderConnection(){const on=navigator.onLine;$('connection').querySelector('span').textContent=on?'Dropbox conectado':'Dropbox en espera';$('cloud-state').innerHTML=on?'<span class="dot"></span>Conectado · cuenta de la empresa':'<span class="dot amber"></span>Sin señal · se guarda en este teléfono y se envía al volver la señal';renderDraft();}
-function showView(view){$('capture-view').hidden=view!=='capture';$('records-view').hidden=view!=='records';$('levantamiento-view').hidden=view!=='levantamiento';if(view==='levantamiento')showLevantamiento();document.querySelectorAll('[data-view]').forEach(b=>b.classList.toggle('active',b.dataset.view===view));if(view==='records')renderRecords();window.scrollTo({top:0,behavior:'instant'});}
+function showView(view){$('capture-view').hidden=view!=='capture';$('hechos-view').hidden=view!=='hechos';if(view==='hechos')showHechos();$('records-view').hidden=view!=='records';$('levantamiento-view').hidden=view!=='levantamiento';if(view==='levantamiento')showLevantamiento();document.querySelectorAll('[data-view]').forEach(b=>b.classList.toggle('active',b.dataset.view===view));if(view==='records')renderRecords();window.scrollTo({top:0,behavior:'instant'});}
 async function refresh(){photos=await getAll();network();$('nav-count').textContent=photos.filter(p=>p.blob).length;renderRecords();renderDraft();}
 async function collectFiles(list,source){formError('');
   const slow=setTimeout(()=>toast('Obteniendo ubicación GPS…'),1500);const fix=await(pendingFix??requestFix());clearTimeout(slow);pendingFix=null;
@@ -416,12 +417,16 @@ async function init(){
   network();
   try{const cfg=await cargarConfig();dropbox.configurarAlias(cfg.alias);dropbox.configurarSubida(cfg.subida);
     // An external field supervisor only sees and sends in its zones.
-    if(Array.isArray(cfg.zonas)&&cfg.zonas.length)for(const o of [...$('commune').options])if(!cfg.zonas.includes(o.value))o.remove();config={...config,root:cfg.root,pilot:cfg.pilot,email:cfg.email,parteQueue:cfg.parteQueue??null,levantamientoQueue:cfg.levantamientoQueue??null,verPorUbicar:!!cfg.verPorUbicar,verTodo:!!cfg.verTodo};if(config.parteQueue)$('storage-note').textContent='Los registros locales pertenecen a este navegador. No borres sus datos antes de enviarlos. Cada registro recibido en Dropbox queda en cola para el parte diario de la planilla, y el proceso de la oficina lo escribe en su siguiente pasada.';$('author').value=cfg.email;$('author').disabled=true;}catch(error){formError('No se pudo verificar tu acceso: '+error.message+' Vuelve a iniciar sesión en la Intranet.');$('take-photo').disabled=true;$('add-files').disabled=true;}
+    if(Array.isArray(cfg.zonas)&&cfg.zonas.length)for(const o of [...$('commune').options])if(!cfg.zonas.includes(o.value))o.remove();config={...config,root:cfg.root,pilot:cfg.pilot,email:cfg.email,parteQueue:cfg.parteQueue??null,levantamientoQueue:cfg.levantamientoQueue??null,hechosQueue:cfg.hechosQueue??null,hechosFolder:cfg.hechosFolder??null,zonas:cfg.zonas??[],verPorUbicar:!!cfg.verPorUbicar,verTodo:!!cfg.verTodo};if(config.parteQueue)$('storage-note').textContent='Los registros locales pertenecen a este navegador. No borres sus datos antes de enviarlos. Cada registro recibido en Dropbox queda en cola para el parte diario de la planilla, y el proceso de la oficina lo escribe en su siguiente pasada.';$('author').value=cfg.email;$('author').disabled=true;}catch(error){formError('No se pudo verificar tu acceso: '+error.message+' Vuelve a iniciar sesión en la Intranet.');$('take-photo').disabled=true;$('add-files').disabled=true;}
   renderConnection();
   try{const response=await fetch(rutaArchivo('catalogue.json'));if(!response.ok)throw new Error('No se pudo cargar el catálogo.');points=await response.json();loadPoints();await database();storageReady=true;await refresh();if(navigator.storage?.persist)navigator.storage.persist().catch(()=>{});}catch(error){formError('No se pudo preparar el almacenamiento o el catálogo. '+error.message);$('take-photo').disabled=true;$('add-files').disabled=true;}
   // A project without survey forms has no «Levantamiento» screen.
   if(PROYECTO.levantamiento)await setupLevantamiento({toast,config:()=>config,alCambiar:network}).catch(error=>toast('No se pudo preparar el levantamiento: '+error.message));
   else document.querySelectorAll('[data-view="levantamiento"]').forEach(b=>{b.hidden=true;});
+  // Hechos e instrucciones: only for staff the server allows (field and management, never external accounts).
+  if(PROYECTO.hechos&&config.hechosQueue){document.querySelectorAll('[data-view="hechos"]').forEach(b=>{b.hidden=false;});
+    await setupHechos({toast,config:()=>config,puntos:()=>points}).catch(error=>toast('No se pudo preparar hechos e instrucciones: '+error.message));
+    window.addEventListener('online',()=>enviarHechos());setTimeout(()=>enviarHechos(),3000);}
   configLista=!!(config.parteQueue||config.levantamientoQueue);network();setTimeout(()=>autoEnviar('inicio'),2000);
   // Scoped to the project's base (/api/evidencias/ for DPR, /api/evidencias/p/<slug>/ for the rest) so it also controls
   // this page, not only the assets; the old /assets/ registration never did, so the app could not open without signal.

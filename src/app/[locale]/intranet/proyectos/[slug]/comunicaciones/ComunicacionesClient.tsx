@@ -291,6 +291,7 @@ function Ficha({ f, meta, email, slug, onCerrar, enviar }: {
         <div><dt className="text-xs text-slate-400">Decisión mayor</dt><dd>{f.decision_mayor ? 'Sí: requiere aprobación de la Dirección' : 'No'}</dd></div>
       </dl>
       {f.plazo_notas.length > 0 && <p className="text-xs" style={{ color: '#b7791f' }}>{f.plazo_notas.join(' ')}</p>}
+      {f.registro && <Registro r={f.registro} />}
 
       <div>
         <h3 className="text-sm font-semibold mb-2 flex items-center gap-1.5"><Clock size={14} /> Historia</h3>
@@ -359,6 +360,27 @@ function Ficha({ f, meta, email, slug, onCerrar, enviar }: {
           <button type="submit" disabled={!nota.trim()} className="self-start rounded-full px-4 py-2 border text-sm" style={{ borderColor: 'var(--border)', opacity: nota.trim() ? 1 : 0.5 }}>Agregar nota</button>
         </form>
       </div>
+    </div>
+  );
+}
+
+/** The hecho or instruction registered in the field (E2.5) that opened this folio. */
+function Registro({ r }: { r: NonNullable<LibroFolio['registro']> }) {
+  const filas: [string, string | null | undefined][] = r.hecho ? [
+    ['Tipo', r.hecho.tipo], ['Efecto', `en ${r.hecho.efecto === 'ambos' ? 'plazo y costo' : r.hecho.efecto}`], ['Inicio', fechaHora(r.hecho.inicio)],
+    ['Término', r.hecho.termino ? fechaHora(r.hecho.termino) : 'Sigue abierto'], ['Días estimados', r.hecho.dias_estimados?.toString()],
+    ['Actividades afectadas', r.hecho.actividades], ['Testigos', r.hecho.testigos], ['Qué pasó', r.hecho.descripcion],
+  ] : r.instruccion ? [
+    ['De quién', r.instruccion.quien], ['Cómo', r.instruccion.forma === 'verbal' ? 'Verbal: pedirla por escrito' : 'Escrita'], ['N° de la orden', r.instruccion.numero],
+    ['Quién la dio', r.instruccion.nombre], ['Recibida', fechaHora(r.instruccion.recibida)], ['Plazo que fija', fecha(r.instruccion.plazo)], ['Qué pide', r.instruccion.pide],
+  ] : [];
+  return (
+    <div className="rounded-lg border p-4" style={{ borderColor: 'var(--border)' }}>
+      <h3 className="text-sm font-semibold mb-2">{r.clase === 'hecho' ? 'Hecho registrado en terreno' : 'Instrucción registrada en terreno'} · {r.registrado_por}</h3>
+      <dl className="grid sm:grid-cols-2 gap-x-6 gap-y-2 text-sm">
+        <div><dt className="text-xs text-slate-400">Ubicaciones</dt><dd>{[r.zona, ...r.ubicaciones].filter(Boolean).join(' · ') || '—'}</dd></div>
+        {filas.filter(([, v]) => v).map(([k, v]) => <div key={k} className={k === 'Qué pasó' || k === 'Qué pide' ? 'sm:col-span-2' : ''}><dt className="text-xs text-slate-400">{k}</dt><dd className="whitespace-pre-wrap">{v}</dd></div>)}
+      </dl>
     </div>
   );
 }

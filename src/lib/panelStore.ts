@@ -96,6 +96,18 @@ export interface LibroFolio {
   fecha_efecto: string | null;
   eventos: LibroEvento[];
   documentos: LibroDocumento[];
+  /** The field record (hecho or instruction, E2.5) that opened the folio. */
+  registro?: LibroRegistro | null;
+}
+
+export interface LibroRegistro {
+  id: string;
+  clase: 'hecho' | 'instruccion';
+  registrado_por: string;
+  zona: string | null;
+  ubicaciones: string[];
+  hecho?: { tipo: string; efecto: string; inicio: string; termino: string | null; dias_estimados: number | null; actividades: string | null; testigos: string | null; descripcion: string };
+  instruccion?: { quien: string; forma: string; numero: string | null; nombre: string | null; pide: string; plazo: string | null; recibida: string };
 }
 
 export interface LibroSolicitud { id: string; accion: string | null; por: string | null; folio: string | null; estado: string; motivo: string | null; procesado_en: string }
