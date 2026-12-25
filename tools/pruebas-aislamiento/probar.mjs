@@ -237,7 +237,7 @@ async function navegador() {
   const dpr = await leer();
   await abrir(U.tcar, '/api/evidencias/p/costa-arauco/app');
   const car = await leer();
-  ver('DPR conserva sus nombres de siempre', dpr.dbs.includes('visionaria-evidencias-v1') && dpr.caches.includes('visionaria-evidence-v23'), JSON.stringify(dpr));
+  ver('DPR conserva sus nombres de siempre', dpr.dbs.includes('visionaria-evidencias-v1') && dpr.caches.some(c => /^visionaria-evidence-v\d+$/.test(c)), JSON.stringify(dpr));
   ver('CAR guarda aparte', car.dbs.includes('visionaria-evidencias-v1-costa-arauco') && car.caches.some(c => c.startsWith('visionaria-evidence-costa-arauco-v')), JSON.stringify(car));
   ver('CAR muestra sus frentes', JSON.stringify(car.zonas) === '["R160","LPR","CPD"]', JSON.stringify(car.zonas));
 
@@ -252,7 +252,12 @@ async function navegador() {
   await page.selectOption('#commune', 'CPD');
   await page.selectOption('#point', 'CPD-CHI');
   const etapasRecinto = await page.$$eval('#activity option', os => os.map(o => o.value).filter(Boolean));
-  ver('un recinto ofrece sus propias etapas', etapasRecinto.length === 5 && etapasRecinto[0] === 'Condición inicial y acta de disponibilidad', JSON.stringify(etapasRecinto));
+  ver('un recinto ofrece sus propias etapas', etapasRecinto.length === 5 && etapasRecinto[1] === 'Habilitación', JSON.stringify(etapasRecinto));
+  await page.selectOption('#point', 'WEB-LEB');
+  const etapasWeb = await page.$$eval('#activity option', os => os.map(o => o.value).filter(Boolean));
+  ver('un acceso web (del extracto real) ofrece solo E01 y E02', JSON.stringify(etapasWeb) === '["Habilitación del acceso web","Prueba de acceso y acta"]', JSON.stringify(etapasWeb));
+  ver('«COM-PIL» ya no está en el catálogo', !(await page.$$eval('#point option', os => os.map(o => o.value))).includes('COM-PIL'));
+  ver('«Ejecutó» es la lista publicada', JSON.stringify(await page.$$eval('#executor option', os => os.map(o => o.value).filter(Boolean))) === '["Visionaria","Dictek","Santander Import","Distribuidora eléctrica","COAR","Otro"]');
   ver('sin «GENERAL» ni novedades', !(await page.$$eval('#point option', os => os.map(o => o.value))).includes('GENERAL'));
 
   console.log('Guardar un registro en el teléfono');
@@ -292,7 +297,7 @@ async function navegador() {
   await abrir(U.externo, '/api/evidencias/p/costa-arauco/app');
   ver('el externo solo ve su frente', JSON.stringify((await leer()).zonas) === '["CPD"]');
   await page.selectOption('#point', 'CPD-CHI');
-  await page.selectOption('#activity', 'Montaje de racks y equipos');
+  await page.selectOption('#activity', 'Montaje');
   await page.selectOption('#executor', 'Dictek');
   await guardarTomas('E02-1', PNG);
   ver('el externo envía pidiendo un enlace por archivo', pedidos.includes('/api/evidencias/p/costa-arauco/subida'), pedidos.filter(p => p.includes('/api/')).join(' '));

@@ -19,6 +19,8 @@ const sinFotoPermitido=()=>mode==='activity'&&!!config.parteQueue&&ACTIVITIES.fi
 // Capture by stages (Costa Arauco): no «Novedad», no mode switch; the stage of the chosen location brings its own
 // guided shots. Without it, DPR's installation protocol.
 const E=PROYECTO.capturaPorEtapas;
+// «Ejecutó» values that need the name in the note («Requiere nombre: Sí» in the lists the team publishes).
+const conNombre=x=>(PROYECTO.ejecutoresConNombre??[]).includes(x);
 const ubicacionActual=()=>points.find(p=>p.code===$('point').value&&p.commune===$('commune').value);
 function etapaActual(){return E?etapasDe(ubicacionActual()).find(e=>e.label===$('activity').value)??null:null;}
 const protoSlots=()=>{if(!E)return PROTOCOL.filter(s=>!s.antenna||$('proto-antenna').checked);const e=etapaActual();
@@ -34,7 +36,7 @@ function validateProtocol(m){
   if(act?.type!=='Etapa')throw new Error('Selecciona la etapa a la que corresponde el protocolo.');
   if(E&&!etapasDe(point).some(e=>e.label===act.label))throw new Error('Esa etapa no corresponde a este tipo de ubicación.');
   if(!EXECUTORS.includes(m.executor))throw new Error('Indica quién ejecutó la etapa.');
-  if(/^Otro \(con nombre\)/.test(m.executor)&&!m.note)throw new Error('Escribe en la observación quién ejecutó.');
+  if(conNombre(m.executor)&&!m.note)throw new Error('Escribe en la observación quién ejecutó.');
   return act;
 }
 function renderProtocol(){
@@ -112,7 +114,7 @@ function renderContext(){
   else $('name-example').textContent=mode==='protocol'?`${m.point&&m.point!=='GENERAL'?m.point+'_'+m.date:'PUNTO_fecha'}_${act?.type==='Etapa'?act.slug:'etapa'}_31_camara_panoramica.jpg`:base?base+'.jpg':'PUNTO_fecha_actividad.jpg';
   $('note-optional').textContent=mode==='protocol'?'opcional':act?.type==='Novedad'?'obligatoria para novedades':'opcional para etapas';
   $('note').required=mode!=='protocol'&&act?.type==='Novedad';
-  if(E)$('note-optional').textContent=/^Otro \(con nombre\)/.test(m.executor)?'obligatoria: quién ejecutó':'opcional';
+  if(E)$('note-optional').textContent=conNombre(m.executor)?'obligatoria: quién ejecutó':'opcional';
   if(E)renderProtocol();else renderDraft();
 }
 function nextIndex(base,folder,local=photos){let index=1;while(local.some(p=>p.base===base&&p.folder===folder&&p.index===index))index++;return index;}

@@ -44,7 +44,9 @@ const nextConfig: NextConfig = {
   // disk by path, which file tracing cannot follow on its own.
   outputFileTracingIncludes: {
     '/api/evidencias/**': ['src/evidencias-assets/**/*'],
-    '/api/intranet/panel': ['src/evidencias-assets/**/catalogue.json'],
+    '/api/intranet/panel': ['src/evidencias-assets/**/catalogue.json', 'src/evidencias-assets/**/estado.json'],
+    // The panel page lists the stages of the copy bundled with the app when the Núcleo cannot be read.
+    '/\\[locale\\]/intranet/proyectos/\\[slug\\]/panel': ['src/evidencias-assets/**/estado.json'],
   },
 
   async headers() {

@@ -152,13 +152,15 @@ etiqueta: todas las rutas empiezan con ella, y se cambia por el id justo antes d
 
 - `costa-arauco` en `PROJECTS`: frentes R160, LPR y CPD, módulos por rol, el Director como «quien ve todo», token de
   panel propio y la Sala como ruta prohibida.
-- Catálogo de 34 ubicaciones en `src/evidencias-assets/proyectos/costa-arauco/catalogue.json`. Quedan fuera de la app
-  `FO-TRO` (fibra, E7), `BOD-STK` e `ING` (decisión 3.2).
-- Parte diario por etapa: las etapas dependen del tipo de ubicación (punto de captura E00 a E12, plaza de peaje E00 a
-  E04, recinto E00 a E04), cada etapa muestra sus tomas guiadas y recuerda los documentos que se entregan aparte, sin
+- Catálogo, etapas, tomas guiadas y «Ejecutó» desde lo que el equipo publica en `Entrada` (extracto del registro
+  maestro y listas del parte diario), que el servicio deja en `Nucleo/Estado/` y el servidor lee con la cuenta técnica
+  (`src/lib/estadoNucleo.ts`); copia incluida en `src/evidencias-assets/proyectos/costa-arauco/estado.json` (37
+  ubicaciones del extracto del 25-12-2026) para cuando no se pueda leer. Reemplaza al catálogo de 34 del traspaso.
+- Parte diario por etapa: las etapas dependen del tipo de ubicación (según «Hecho»: punto de cámara E00 a E12, plaza de
+  peaje E00 a E04, CPD, CENCO y sala espejo E00 a E04, acceso web E01 y E02), cada etapa muestra sus tomas guiadas y recuerda los documentos que se entregan aparte, sin
   novedades ni «GENERAL». Fotos `CAR-<ubicación>-<etapa>-<AAAAMMDD>-<hhmmss>-<n>.jpg` en
-  `<raíz>/<frente>/Fotos/[_PILOTO_CAPTURA/]<ubicación>/<etapa>/`, con rutas de 200 caracteres o menos. Si ejecutó
-  «Otro (con nombre)», la observación es obligatoria.
+  `<raíz>/<frente>/Fotos/[_PILOTO_CAPTURA/]<ubicación>/<etapa>/`, con rutas de 200 caracteres o menos. Si ejecutó un
+  valor que «Requiere nombre» («Otro»), la observación es obligatoria.
 - Rol `terreno_externo` en «Personas del proyecto» (exige fecha de término). El externo ve solo sus frentes y el parte
   diario; envía por **enlaces de un solo archivo**, y el servidor revisa que cada ruta sea de su zona, de una ubicación
   de esa zona y de una etapa de esa ubicación, dentro o fuera del piloto según corresponda. Nunca recibe el token de

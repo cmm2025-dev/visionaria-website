@@ -11,6 +11,7 @@ import {
 import type { AccesoEvidencias } from '@/lib/evidenciasAuth';
 import { getPanelSnapshot } from '@/lib/panelStore';
 import { guardarLatido, leerLatido } from '@/lib/latidos';
+import { estadoEvidencias } from '@/lib/estadoNucleo';
 
 /**
  * The Evidencias app's server side, shared by every project. DPR's routes at /api/evidencias/* and each project's at
@@ -75,23 +76,46 @@ const sufijo = (project: ConEvidencias) => (project.evidencias.legado ? '' : `-$
  * What the app needs to know about its project before the config arrives (also without signal): comunas, activities,
  * screens, and the suffix that keeps its storage on the phone apart from other projects'.
  */
-function proyectoModulo(project: ConEvidencias): string {
+/**
+ * Catalogue, stages, activities and «Ejecutó» list: what the office service publishes for a project with
+ * `estadoNucleo` (Costa Arauco), otherwise what src/lib/projects.ts and the data folder say.
+ */
+async function datosCaptura(project: ConEvidencias) {
   const e = project.evidencias;
+  if (!e.estadoNucleo) {
+    return {
+      // Only capture by stages checks upload paths against the catalogue.
+      catalogo: e.capturaPorEtapas ? JSON.parse(readFileSync(path.join(ASSETS_DIR, e.datos, 'catalogue.json'), 'utf8')) as { code: string; commune: string; grupo?: string }[] : null,
+      actividades: e.actividades, ejecutores: e.ejecutores, ejecutoresConNombre: e.ejecutoresConNombre ?? [],
+      capturaPorEtapas: e.capturaPorEtapas ?? null, origen: null, leido: null,
+    };
+  }
+  const estado = await estadoEvidencias(project);
+  return {
+    catalogo: estado.catalogo, actividades: estado.actividades, ejecutores: estado.ejecutores, ejecutoresConNombre: estado.ejecutoresConNombre,
+    capturaPorEtapas: e.capturaPorEtapas ? { ...e.capturaPorEtapas, etapas: estado.etapas } : null, origen: estado.origen, leido: estado.leido,
+  };
+}
+
+async function proyectoModulo(project: ConEvidencias): Promise<string> {
+  const e = project.evidencias;
+  const c = await datosCaptura(project);
   const datos = {
     slug: project.slug,
     nombre: project.name,
     sufijo: sufijo(project),
     comunas: project.comunas,
-    actividades: e.actividades,
-    ejecutores: e.ejecutores,
+    actividades: c.actividades,
+    ejecutores: c.ejecutores,
+    ejecutoresConNombre: c.ejecutoresConNombre,
     levantamiento: e.levantamiento,
     fibraComunas: e.fibraComunas,
     raizPorDefecto: e.raizPorDefecto,
-    capturaPorEtapas: e.capturaPorEtapas ?? null,
+    capturaPorEtapas: c.capturaPorEtapas,
     // Paths are stored relative to the root's label, never as Dropbox names them (see EvidenciasConfig.env.raizId).
     raizPorId: !!e.env.raizId,
   };
-  return `// Generado por el servidor desde src/lib/projects.ts.\nexport default ${JSON.stringify(datos)};\n`;
+  return `// Generado por el servidor desde src/lib/projects.ts${c.origen ? ` y el estado del Núcleo (${c.origen})` : ''}.\nexport default ${JSON.stringify(datos)};\n`;
 }
 
 function serviceWorker(project: ConEvidencias): string {
@@ -156,11 +180,14 @@ export async function archivoApp(req: NextRequest, slug: string, file: string) {
   if (CODIGO[file]) {
     body = readFileSync(path.join(ASSETS_DIR, file));
     tipo = CODIGO[file];
+  } else if (file === 'catalogue.json' && project.evidencias.estadoNucleo) {
+    body = JSON.stringify((await datosCaptura(project)).catalogo);
+    tipo = JSON_TYPE;
   } else if (archivosDatos(project).includes(file)) {
     body = readFileSync(path.join(ASSETS_DIR, project.evidencias.datos, file));
     tipo = JSON_TYPE;
   } else if (file === 'proyecto.mjs') {
-    body = proyectoModulo(project);
+    body = await proyectoModulo(project);
     tipo = JS;
   } else if (file === 'sw.js') {
     body = serviceWorker(project);
@@ -279,15 +306,6 @@ export async function estadoLevantamiento(req: NextRequest, slug: string) {
   );
 }
 
-interface Ubicacion { code: string; commune: string; grupo?: string }
-const catalogos = new Map<string, Ubicacion[]>();
-
-function catalogo(project: ConEvidencias): Ubicacion[] {
-  if (!catalogos.has(project.slug)) {
-    catalogos.set(project.slug, JSON.parse(readFileSync(path.join(ASSETS_DIR, project.evidencias.datos, 'catalogue.json'), 'utf8')));
-  }
-  return catalogos.get(project.slug)!;
-}
 
 const ARCHIVO_FOTO = /^[A-Za-z0-9._-]{1,120}\.(jpe?g|png|webp|heic|heif)$/i;
 const ARCHIVO_REGISTRO = /^[A-Za-z0-9._-]{1,150}\.json$/i;
@@ -307,7 +325,7 @@ function zonasDeSubida(project: ConEvidencias, acceso: AccesoEvidencias): string
  * Nothing else: never the folders the team publishes (Entrada) nor anything outside the root. The pilot folders are
  * required in pilot mode and refused outside it. 200 characters at most (rule 21 of the Sala).
  */
-function motivoRutaSubida(project: ConEvidencias, acceso: AccesoEvidencias, ruta: string): string | null {
+async function motivoRutaSubida(project: ConEvidencias, acceso: AccesoEvidencias, ruta: string): Promise<string | null> {
   if (ruta.length > 200) return 'La ruta supera los 200 caracteres.';
   if (!ruta.startsWith('/') || ruta.includes('..') || ruta.includes('//') || /[\\\u0000-\u001f]/.test(ruta)) return 'La ruta no es válida.';
   if (rutaProhibida(project, ruta)) return 'La ruta está en una carpeta prohibida.';
@@ -315,7 +333,8 @@ function motivoRutaSubida(project: ConEvidencias, acceso: AccesoEvidencias, ruta
   const cola = evidenciasParteQueue(project);
   const piloto = evidenciasPilotMode(project);
   const zonas = zonasDeSubida(project, acceso);
-  const etapas = project.evidencias.capturaPorEtapas;
+  // The same catalogue and stages the app is offered (published in the Núcleo, or the bundled copy).
+  const { catalogo, capturaPorEtapas: etapas } = await datosCaptura(project);
   const minus = ruta.toLowerCase();
   if (raiz && etapas) {
     // Capture by stages: <carpetaFotos>/[_PILOTO_CAPTURA/]<zona>/<ubicación>/<etapa>/<foto>.
@@ -326,7 +345,7 @@ function motivoRutaSubida(project: ConEvidencias, acceso: AccesoEvidencias, ruta
       if (piloto) partes.shift();
       if (partes.length !== 4 || !ARCHIVO_FOTO.test(partes[3])) return 'La ruta de la foto no es válida.';
       if (!zonas.includes(partes[0])) return 'Solo puedes enviar a las carpetas de tus zonas.';
-      const ubicacion = catalogo(project).find(u => u.code === partes[1] && u.commune === partes[0]);
+      const ubicacion = (catalogo ?? []).find(u => u.code === partes[1] && u.commune === partes[0]);
       if (!ubicacion) return 'La ubicación no es de esa zona.';
       if (!(etapas.etapas[ubicacion.grupo ?? ''] ?? []).some(e => e.codigo === partes[2])) return 'La etapa no corresponde a la ubicación.';
       return null;
@@ -367,7 +386,7 @@ export async function subidaApp(req: NextRequest, slug: string) {
   const ruta = typeof body?.ruta === 'string' ? body.ruta : '';
   const hash = typeof body?.hash === 'string' ? body.hash : '';
   if (!/^[0-9a-f]{64}$/.test(hash)) return NextResponse.json({ error: 'Falta la huella del archivo.' }, { status: 400 });
-  const motivo = (await raizSegura(project)) ? motivoRutaSubida(project, acceso, ruta) : 'La raíz del proyecto está en una carpeta prohibida.';
+  const motivo = (await raizSegura(project)) ? await motivoRutaSubida(project, acceso, ruta) : 'La raíz del proyecto está en una carpeta prohibida.';
   if (motivo) {
     console.warn(`${project.slug}: subida rechazada a ${acceso.email}: ${motivo} (${ruta.slice(0, 200)})`);
     return NextResponse.json({ error: motivo }, { status: 403 });

@@ -1,0 +1,881 @@
+{
+ "nota": "Copia incluida en la app de lo que el servicio publica en Nucleo/Estado (catalogo.json y listas.json), hecha con CAR-01-RG-001_Extracto_app_2026-12-25 y CAR-04-LS-001_Listas_parte_diario_2026-12-25. Solo se usa si no se puede leer Nucleo/Estado.",
+ "puntos": [
+  {
+   "codigo": "R160-01",
+   "zona": "R160",
+   "frente": "Ruta 160",
+   "tipo": "Punto de cámara",
+   "numero_eett": "1",
+   "sector": "Coronel Norte",
+   "lat": null,
+   "lon": null,
+   "comuna": "Coronel",
+   "km": "14+400 a 14+660",
+   "camaras": "1 PTZ · 0 térmica",
+   "observaciones": "Provincia de Concepción"
+  },
+  {
+   "codigo": "R160-02",
+   "zona": "R160",
+   "frente": "Ruta 160",
+   "tipo": "Punto de cámara",
+   "numero_eett": "2",
+   "sector": "Sename",
+   "lat": null,
+   "lon": null,
+   "comuna": "Coronel",
+   "km": "18+440 a 18+600",
+   "camaras": "1 PTZ · 0 térmica",
+   "observaciones": "Provincia de Concepción"
+  },
+  {
+   "codigo": "R160-03",
+   "zona": "R160",
+   "frente": "Ruta 160",
+   "tipo": "Punto de cámara",
+   "numero_eett": "3",
+   "sector": "PS Alejandro Caro",
+   "lat": null,
+   "lon": null,
+   "comuna": "Coronel",
+   "km": "24+000 a 25+100",
+   "camaras": "1 PTZ · 0 térmica",
+   "observaciones": "Provincia de Concepción"
+  },
+  {
+   "codigo": "R160-04",
+   "zona": "R160",
+   "frente": "Ruta 160",
+   "tipo": "Punto de cámara",
+   "numero_eett": "4",
+   "sector": "Playa Blanca",
+   "lat": null,
+   "lon": null,
+   "comuna": "Coronel",
+   "km": "26+200 a 27+000",
+   "camaras": "1 PTZ · 0 térmica",
+   "observaciones": "Provincia de Concepción"
+  },
+  {
+   "codigo": "R160-05",
+   "zona": "R160",
+   "frente": "Ruta 160",
+   "tipo": "Punto de cámara",
+   "numero_eett": "5",
+   "sector": "Fuerte Viejo",
+   "lat": null,
+   "lon": null,
+   "comuna": "Lota",
+   "km": "32+100 a 33+900",
+   "camaras": "1 PTZ · 1 térmica",
+   "observaciones": "Provincia de Concepción"
+  },
+  {
+   "codigo": "R160-06",
+   "zona": "R160",
+   "frente": "Ruta 160",
+   "tipo": "Punto de cámara",
+   "numero_eett": "6",
+   "sector": "Pasarela Colcura Sur",
+   "lat": null,
+   "lon": null,
+   "comuna": "Lota",
+   "km": "35+000 a 36+340",
+   "camaras": "1 PTZ · 0 térmica",
+   "observaciones": "Provincia de Concepción"
+  },
+  {
+   "codigo": "R160-07",
+   "zona": "R160",
+   "frente": "Ruta 160",
+   "tipo": "Punto de cámara",
+   "numero_eett": "7",
+   "sector": "Laraquete Norte",
+   "lat": null,
+   "lon": null,
+   "comuna": "Arauco",
+   "km": "43+340 a 43+780",
+   "camaras": "1 PTZ · 1 térmica",
+   "observaciones": "Provincia de Arauco"
+  },
+  {
+   "codigo": "R160-08",
+   "zona": "R160",
+   "frente": "Ruta 160",
+   "tipo": "Punto de cámara",
+   "numero_eett": "8",
+   "sector": "Atravieso El Pinar",
+   "lat": null,
+   "lon": null,
+   "comuna": "Arauco",
+   "km": "46+820 a 47+700",
+   "camaras": "1 PTZ · 1 térmica",
+   "observaciones": "Provincia de Arauco"
+  },
+  {
+   "codigo": "R160-09",
+   "zona": "R160",
+   "frente": "Ruta 160",
+   "tipo": "Punto de cámara",
+   "numero_eett": "9",
+   "sector": "Acceso Celulosa Arauco",
+   "lat": null,
+   "lon": null,
+   "comuna": "Arauco",
+   "km": "51+000 a 52+800",
+   "camaras": "1 PTZ · 1 térmica",
+   "observaciones": "Provincia de Arauco"
+  },
+  {
+   "codigo": "R160-10",
+   "zona": "R160",
+   "frente": "Ruta 160",
+   "tipo": "Punto de cámara",
+   "numero_eett": "10",
+   "sector": "(sin sector en las EETT)",
+   "lat": null,
+   "lon": null,
+   "comuna": "Arauco",
+   "km": "52+800 a 53+600",
+   "camaras": "1 PTZ · 1 térmica",
+   "observaciones": "Provincia de Arauco"
+  },
+  {
+   "codigo": "R160-11",
+   "zona": "R160",
+   "frente": "Ruta 160",
+   "tipo": "Punto de cámara",
+   "numero_eett": "11",
+   "sector": "Pasarela Horcones",
+   "lat": null,
+   "lon": null,
+   "comuna": "Arauco",
+   "km": "53+720 a 54+800",
+   "camaras": "1 PTZ · 0 térmica",
+   "observaciones": "Provincia de Arauco"
+  },
+  {
+   "codigo": "R160-12",
+   "zona": "R160",
+   "frente": "Ruta 160",
+   "tipo": "Punto de cámara",
+   "numero_eett": "12",
+   "sector": "Enlace Carampangue",
+   "lat": null,
+   "lon": null,
+   "comuna": "Arauco",
+   "km": "55+700 a 56+800",
+   "camaras": "1 PTZ · 1 térmica",
+   "observaciones": "Provincia de Arauco"
+  },
+  {
+   "codigo": "R160-13",
+   "zona": "R160",
+   "frente": "Ruta 160",
+   "tipo": "Punto de cámara",
+   "numero_eett": "13",
+   "sector": "(sin sector en las EETT)",
+   "lat": null,
+   "lon": null,
+   "comuna": "Arauco",
+   "km": "61+900 a 62+140",
+   "camaras": "1 PTZ · 0 térmica",
+   "observaciones": "Provincia de Arauco"
+  },
+  {
+   "codigo": "R160-14",
+   "zona": "R160",
+   "frente": "Ruta 160",
+   "tipo": "Punto de cámara",
+   "numero_eett": "14",
+   "sector": "PI San José de Colico",
+   "lat": null,
+   "lon": null,
+   "comuna": "Curanilahue",
+   "km": "72+550 a 74+100",
+   "camaras": "1 PTZ · 1 térmica",
+   "observaciones": "Provincia de Arauco"
+  },
+  {
+   "codigo": "R160-15",
+   "zona": "R160",
+   "frente": "Ruta 160",
+   "tipo": "Punto de cámara",
+   "numero_eett": "15",
+   "sector": "PI Brigada Forestal",
+   "lat": null,
+   "lon": null,
+   "comuna": "Curanilahue",
+   "km": "79+500 a 79+600",
+   "camaras": "1 PTZ · 0 térmica",
+   "observaciones": "Provincia de Arauco · las EETT escriben el km final como «79-600»"
+  },
+  {
+   "codigo": "R160-16",
+   "zona": "R160",
+   "frente": "Ruta 160",
+   "tipo": "Punto de cámara",
+   "numero_eett": "16",
+   "sector": "El Colorado",
+   "lat": null,
+   "lon": null,
+   "comuna": "Curanilahue",
+   "km": "81+130 a 81+730",
+   "camaras": "1 PTZ · 1 térmica",
+   "observaciones": "Provincia de Arauco"
+  },
+  {
+   "codigo": "R160-17",
+   "zona": "R160",
+   "frente": "Ruta 160",
+   "tipo": "Punto de cámara",
+   "numero_eett": "17",
+   "sector": "Enlace Villa Alegre",
+   "lat": null,
+   "lon": null,
+   "comuna": "Curanilahue",
+   "km": "81+785 a 82+300",
+   "camaras": "1 PTZ · 1 térmica",
+   "observaciones": "Provincia de Arauco"
+  },
+  {
+   "codigo": "R160-18",
+   "zona": "R160",
+   "frente": "Ruta 160",
+   "tipo": "Punto de cámara",
+   "numero_eett": "18",
+   "sector": "Pique Caupolicán",
+   "lat": null,
+   "lon": null,
+   "comuna": "Curanilahue",
+   "km": "85+200 a 85+600",
+   "camaras": "1 PTZ · 0 térmica",
+   "observaciones": "Provincia de Arauco"
+  },
+  {
+   "codigo": "R160-19",
+   "zona": "R160",
+   "frente": "Ruta 160",
+   "tipo": "Punto de cámara",
+   "numero_eett": "19",
+   "sector": "Paso Inferior Foraction",
+   "lat": null,
+   "lon": null,
+   "comuna": "Curanilahue",
+   "km": "89+450 a 89+550",
+   "camaras": "1 PTZ · 0 térmica",
+   "observaciones": "Provincia de Arauco"
+  },
+  {
+   "codigo": "R160-20",
+   "zona": "R160",
+   "frente": "Ruta 160",
+   "tipo": "Punto de cámara",
+   "numero_eett": "20",
+   "sector": "PS Pichiarauco",
+   "lat": null,
+   "lon": null,
+   "comuna": "Los Álamos",
+   "km": "92+365 a 92+965",
+   "camaras": "1 PTZ · 0 térmica",
+   "observaciones": "Provincia de Arauco"
+  },
+  {
+   "codigo": "R160-21",
+   "zona": "R160",
+   "frente": "Ruta 160",
+   "tipo": "Punto de cámara",
+   "numero_eett": "21",
+   "sector": "Paso Inferior Villa Los Ríos",
+   "lat": null,
+   "lon": null,
+   "comuna": "Los Álamos",
+   "km": "96+200 a 97+500",
+   "camaras": "1 PTZ · 1 térmica",
+   "observaciones": "Provincia de Arauco"
+  },
+  {
+   "codigo": "R160-22",
+   "zona": "R160",
+   "frente": "Ruta 160",
+   "tipo": "Punto de cámara",
+   "numero_eett": "22",
+   "sector": "Plaza de Peaje Pilpilco",
+   "lat": null,
+   "lon": null,
+   "comuna": "Los Álamos",
+   "km": "98+180 a 98+280",
+   "camaras": "1 PTZ · 1 térmica",
+   "observaciones": "Provincia de Arauco"
+  },
+  {
+   "codigo": "R160-23",
+   "zona": "R160",
+   "frente": "Ruta 160",
+   "tipo": "Punto de cámara",
+   "numero_eett": "23",
+   "sector": "Rotonda Norte Cerro Alto",
+   "lat": null,
+   "lon": null,
+   "comuna": "Los Álamos",
+   "km": "102+200 a 103+300",
+   "camaras": "1 PTZ · 1 térmica",
+   "observaciones": "Provincia de Arauco"
+  },
+  {
+   "codigo": "R160-24",
+   "zona": "R160",
+   "frente": "Ruta 160",
+   "tipo": "Punto de cámara",
+   "numero_eett": "24",
+   "sector": "(sin sector en las EETT)",
+   "lat": null,
+   "lon": null,
+   "comuna": "Los Álamos",
+   "km": "102+600 a 103+600",
+   "camaras": "1 PTZ · 0 térmica",
+   "observaciones": "Provincia de Arauco"
+  },
+  {
+   "codigo": "LPR-CHI",
+   "zona": "LPR",
+   "frente": "Peajes LPR",
+   "tipo": "Plaza de peaje LPR",
+   "numero_eett": "Tabla N°1",
+   "sector": "Plaza de peaje Chivilingo · troncal · 9 vías",
+   "lat": null,
+   "lon": null,
+   "comuna": "Lota",
+   "km": "42+000",
+   "camaras": "10 LPR",
+   "observaciones": "Sentido de cobro: ambos"
+  },
+  {
+   "codigo": "LPR-CUR",
+   "zona": "LPR",
+   "frente": "Peajes LPR",
+   "tipo": "Plaza de peaje LPR",
+   "numero_eett": "Tabla N°1",
+   "sector": "Plaza de peaje Curanilahue · troncal · 8 vías",
+   "lat": null,
+   "lon": null,
+   "comuna": "Curanilahue (por confirmar)",
+   "km": "74+125",
+   "camaras": "8 LPR",
+   "observaciones": "Sentido de cobro: ambos"
+  },
+  {
+   "codigo": "LPR-PIL",
+   "zona": "LPR",
+   "frente": "Peajes LPR",
+   "tipo": "Plaza de peaje LPR",
+   "numero_eett": "Tabla N°1",
+   "sector": "Plaza de peaje Pilpilco · troncal · 8 vías",
+   "lat": null,
+   "lon": null,
+   "comuna": "Los Álamos",
+   "km": "98+760",
+   "camaras": "8 LPR",
+   "observaciones": "Sentido de cobro: ambos"
+  },
+  {
+   "codigo": "CPD-CHI",
+   "zona": "CPD",
+   "frente": "CPD y centros de monitoreo",
+   "tipo": "CPD principal",
+   "numero_eett": null,
+   "sector": "Plaza de peaje Chivilingo, km 42",
+   "lat": null,
+   "lon": null,
+   "comuna": "Lota",
+   "km": "42+000",
+   "camaras": null,
+   "observaciones": null
+  },
+  {
+   "codigo": "CPD-CUR",
+   "zona": "CPD",
+   "frente": "CPD y centros de monitoreo",
+   "tipo": "CPD secundario",
+   "numero_eett": null,
+   "sector": "Plaza de peaje Curanilahue, km 74",
+   "lat": null,
+   "lon": null,
+   "comuna": "Curanilahue (por confirmar)",
+   "km": "74+000",
+   "camaras": null,
+   "observaciones": null
+  },
+  {
+   "codigo": "CEN-ARA",
+   "zona": "CPD",
+   "frente": "CPD y centros de monitoreo",
+   "tipo": "CENCO",
+   "numero_eett": null,
+   "sector": "1ra Comisaría de Carabineros Arauco, Cienfuegos N°303",
+   "lat": null,
+   "lon": null,
+   "comuna": "Arauco",
+   "km": null,
+   "camaras": null,
+   "observaciones": null
+  },
+  {
+   "codigo": "ESP-COR",
+   "zona": "CPD",
+   "frente": "CPD y centros de monitoreo",
+   "tipo": "Sala espejo",
+   "numero_eett": null,
+   "sector": "4ta Comisaría de Carabineros de Coronel, Av. Manuel Montt N°798",
+   "lat": null,
+   "lon": null,
+   "comuna": "Coronel",
+   "km": null,
+   "camaras": null,
+   "observaciones": null
+  },
+  {
+   "codigo": "ESP-LOT",
+   "zona": "CPD",
+   "frente": "CPD y centros de monitoreo",
+   "tipo": "Sala espejo",
+   "numero_eett": null,
+   "sector": "3ra Comisaría de Carabineros de Lota, Curva Loyola S/N",
+   "lat": null,
+   "lon": null,
+   "comuna": "Lota",
+   "km": null,
+   "camaras": null,
+   "observaciones": null
+  },
+  {
+   "codigo": "ESP-CHI",
+   "zona": "CPD",
+   "frente": "CPD y centros de monitoreo",
+   "tipo": "Sala espejo",
+   "numero_eett": null,
+   "sector": "Concesionaria, Chivilingo km 42",
+   "lat": null,
+   "lon": null,
+   "comuna": "Lota",
+   "km": "42+000",
+   "camaras": null,
+   "observaciones": null
+  },
+  {
+   "codigo": "WEB-LEB",
+   "zona": "CPD",
+   "frente": "CPD y centros de monitoreo",
+   "tipo": "Acceso web",
+   "numero_eett": null,
+   "sector": "CENCO de Arauco, Saavedra N°780",
+   "lat": null,
+   "lon": null,
+   "comuna": "Lebu",
+   "km": null,
+   "camaras": null,
+   "observaciones": "Acceso web: sin obra, solo habilitación"
+  },
+  {
+   "codigo": "WEB-CON",
+   "zona": "CPD",
+   "frente": "CPD y centros de monitoreo",
+   "tipo": "Acceso web",
+   "numero_eett": null,
+   "sector": "CENCO de Concepción, Hipólito Salas N°329",
+   "lat": null,
+   "lon": null,
+   "comuna": "Concepción",
+   "km": null,
+   "camaras": null,
+   "observaciones": "Acceso web: sin obra, solo habilitación"
+  },
+  {
+   "codigo": "WEB-STG",
+   "zona": "CPD",
+   "frente": "CPD y centros de monitoreo",
+   "tipo": "Acceso web",
+   "numero_eett": null,
+   "sector": "CENCO Santiago",
+   "lat": null,
+   "lon": null,
+   "comuna": "Santiago",
+   "km": null,
+   "camaras": null,
+   "observaciones": "Acceso web: sin obra, solo habilitación"
+  },
+  {
+   "codigo": "WEB-DIN",
+   "zona": "CPD",
+   "frente": "CPD y centros de monitoreo",
+   "tipo": "Acceso web",
+   "numero_eett": null,
+   "sector": "Dirección Nacional de Orden y Seguridad",
+   "lat": null,
+   "lon": null,
+   "comuna": null,
+   "km": null,
+   "camaras": null,
+   "observaciones": "Acceso web: sin obra, solo habilitación"
+  }
+ ],
+ "hecho": [
+  {
+   "tipo": "Acceso web",
+   "zona": "CPD",
+   "etapa": "E01",
+   "nombre": "Habilitación del acceso web",
+   "protocolo": "Captura de la habilitación (sin contraseñas)",
+   "orden": 1
+  },
+  {
+   "tipo": "Acceso web",
+   "zona": "CPD",
+   "etapa": "E02",
+   "nombre": "Prueba de acceso y acta",
+   "protocolo": "Captura o video de la plataforma vista desde el recinto; acta firmada",
+   "orden": 2
+  },
+  {
+   "tipo": "CENCO",
+   "zona": "CPD",
+   "etapa": "E00",
+   "nombre": "Condición inicial",
+   "protocolo": "Condición inicial y acta de disponibilidad del recinto",
+   "orden": 1
+  },
+  {
+   "tipo": "CENCO",
+   "zona": "CPD",
+   "etapa": "E01",
+   "nombre": "Habilitación",
+   "protocolo": "Obra civil, resistencia al fuego, climatización y eléctrica (en los CPD)",
+   "orden": 2
+  },
+  {
+   "tipo": "CENCO",
+   "zona": "CPD",
+   "etapa": "E02",
+   "nombre": "Montaje",
+   "protocolo": "Racks, servidores, almacenamiento, conmutación y pantallas, con número de serie",
+   "orden": 3
+  },
+  {
+   "tipo": "CENCO",
+   "zona": "CPD",
+   "etapa": "E03",
+   "nombre": "Configuración y pruebas de conmutación",
+   "protocolo": "Configuración y pruebas de conmutación",
+   "orden": 4
+  },
+  {
+   "tipo": "CENCO",
+   "zona": "CPD",
+   "etapa": "E04",
+   "nombre": "Capacitación",
+   "protocolo": "Lista de asistencia",
+   "orden": 5
+  },
+  {
+   "tipo": "CPD principal",
+   "zona": "CPD",
+   "etapa": "E00",
+   "nombre": "Condición inicial",
+   "protocolo": "Condición inicial y acta de disponibilidad del recinto",
+   "orden": 1
+  },
+  {
+   "tipo": "CPD principal",
+   "zona": "CPD",
+   "etapa": "E01",
+   "nombre": "Habilitación",
+   "protocolo": "Obra civil, resistencia al fuego, climatización y eléctrica (en los CPD)",
+   "orden": 2
+  },
+  {
+   "tipo": "CPD principal",
+   "zona": "CPD",
+   "etapa": "E02",
+   "nombre": "Montaje",
+   "protocolo": "Racks, servidores, almacenamiento, conmutación y pantallas, con número de serie",
+   "orden": 3
+  },
+  {
+   "tipo": "CPD principal",
+   "zona": "CPD",
+   "etapa": "E03",
+   "nombre": "Configuración y pruebas de conmutación",
+   "protocolo": "Configuración y pruebas de conmutación",
+   "orden": 4
+  },
+  {
+   "tipo": "CPD principal",
+   "zona": "CPD",
+   "etapa": "E04",
+   "nombre": "Capacitación",
+   "protocolo": "Lista de asistencia",
+   "orden": 5
+  },
+  {
+   "tipo": "CPD secundario",
+   "zona": "CPD",
+   "etapa": "E00",
+   "nombre": "Condición inicial",
+   "protocolo": "Condición inicial y acta de disponibilidad del recinto",
+   "orden": 1
+  },
+  {
+   "tipo": "CPD secundario",
+   "zona": "CPD",
+   "etapa": "E01",
+   "nombre": "Habilitación",
+   "protocolo": "Obra civil, resistencia al fuego, climatización y eléctrica (en los CPD)",
+   "orden": 2
+  },
+  {
+   "tipo": "CPD secundario",
+   "zona": "CPD",
+   "etapa": "E02",
+   "nombre": "Montaje",
+   "protocolo": "Racks, servidores, almacenamiento, conmutación y pantallas, con número de serie",
+   "orden": 3
+  },
+  {
+   "tipo": "CPD secundario",
+   "zona": "CPD",
+   "etapa": "E03",
+   "nombre": "Configuración y pruebas de conmutación",
+   "protocolo": "Configuración y pruebas de conmutación",
+   "orden": 4
+  },
+  {
+   "tipo": "CPD secundario",
+   "zona": "CPD",
+   "etapa": "E04",
+   "nombre": "Capacitación",
+   "protocolo": "Lista de asistencia",
+   "orden": 5
+  },
+  {
+   "tipo": "Plaza de peaje LPR",
+   "zona": "LPR",
+   "etapa": "E00",
+   "nombre": "Condición inicial",
+   "protocolo": "Condición inicial por vía y de la sala técnica",
+   "orden": 1
+  },
+  {
+   "tipo": "Plaza de peaje LPR",
+   "zona": "LPR",
+   "etapa": "E01",
+   "nombre": "Tablero exclusivo y UPS",
+   "protocolo": "Tablero exclusivo y UPS de 10 kVA",
+   "orden": 2
+  },
+  {
+   "tipo": "Plaza de peaje LPR",
+   "zona": "LPR",
+   "etapa": "E02",
+   "nombre": "Postación y montaje por vía",
+   "protocolo": "Montaje por vía, con número de serie de cada lector",
+   "orden": 3
+  },
+  {
+   "tipo": "Plaza de peaje LPR",
+   "zona": "LPR",
+   "etapa": "E03",
+   "nombre": "Cableado y comunicaciones",
+   "protocolo": "Cableado y comunicaciones por vía",
+   "orden": 4
+  },
+  {
+   "tipo": "Plaza de peaje LPR",
+   "zona": "LPR",
+   "etapa": "E04",
+   "nombre": "Integración y prueba de lectura por vía",
+   "protocolo": "Prueba de lectura por vía; las patentes de prueba solo en el protocolo",
+   "orden": 5
+  },
+  {
+   "tipo": "Punto de cámara",
+   "zona": "R160",
+   "etapa": "E00",
+   "nombre": "Condición inicial",
+   "protocolo": "4 orientaciones, empalme o luminaria existente, calzada y berma, daños preexistentes",
+   "orden": 1
+  },
+  {
+   "tipo": "Punto de cámara",
+   "zona": "R160",
+   "etapa": "E01",
+   "nombre": "Replanteo y autorización de trabajo en ruta",
+   "protocolo": "Autorización vigente, señalización instalada, replanteo",
+   "orden": 2
+  },
+  {
+   "tipo": "Punto de cámara",
+   "zona": "R160",
+   "etapa": "E02",
+   "nombre": "Mecánica de suelos",
+   "protocolo": "Toma de muestra; certificado del laboratorio (PDF)",
+   "orden": 3
+  },
+  {
+   "tipo": "Punto de cámara",
+   "zona": "R160",
+   "etapa": "E03",
+   "nombre": "Excavación y fundación",
+   "protocolo": "Excavación, armadura y pernos antes de hormigonar, guía del hormigón, probetas",
+   "orden": 4
+  },
+  {
+   "tipo": "Punto de cámara",
+   "zona": "R160",
+   "etapa": "E04",
+   "nombre": "Malla de puesta a tierra",
+   "protocolo": "Malla antes de tapar; instrumento con la lectura (menos de 5 ohm)",
+   "orden": 5
+  },
+  {
+   "tipo": "Punto de cámara",
+   "zona": "R160",
+   "etapa": "E05",
+   "nombre": "Poste de 14 m",
+   "protocolo": "Izado, aplomado, canastillo y brazo (en NT), placa del poste",
+   "orden": 6
+  },
+  {
+   "tipo": "Punto de cámara",
+   "zona": "R160",
+   "etapa": "E06",
+   "nombre": "Canalización",
+   "protocolo": "Cañería galvanizada, conduit y cruces antes de tapar; metros ejecutados",
+   "orden": 7
+  },
+  {
+   "tipo": "Punto de cámara",
+   "zona": "R160",
+   "etapa": "E07",
+   "nombre": "Energía",
+   "protocolo": "Empalme o subestación, tablero, protecciones, supresor, número de medidor",
+   "orden": 8
+  },
+  {
+   "tipo": "Punto de cámara",
+   "zona": "R160",
+   "etapa": "E08",
+   "nombre": "Acometida de fibra",
+   "protocolo": "Derivación, bandeja de empalme; archivo OTDR",
+   "orden": 9
+  },
+  {
+   "tipo": "Punto de cámara",
+   "zona": "R160",
+   "etapa": "E09",
+   "nombre": "Montaje de equipos",
+   "protocolo": "Cámara, dual térmica en NT, gabinetes, respaldo eléctrico; etiqueta con número de serie de cada equipo",
+   "orden": 10
+  },
+  {
+   "tipo": "Punto de cámara",
+   "zona": "R160",
+   "etapa": "E10",
+   "nombre": "Iluminación",
+   "protocolo": "Luminarias retiradas e instaladas, con cantidad",
+   "orden": 11
+  },
+  {
+   "tipo": "Punto de cámara",
+   "zona": "R160",
+   "etapa": "E11",
+   "nombre": "Energización y pruebas",
+   "protocolo": "Prueba de autonomía de 6 horas, video del punto en la plataforma, protocolo firmado",
+   "orden": 12
+  },
+  {
+   "tipo": "Punto de cámara",
+   "zona": "R160",
+   "etapa": "E12",
+   "nombre": "Entrega",
+   "protocolo": "Punto terminado, as-built del punto, observaciones del Inspector Fiscal cerradas",
+   "orden": 13
+  },
+  {
+   "tipo": "Sala espejo",
+   "zona": "CPD",
+   "etapa": "E00",
+   "nombre": "Condición inicial",
+   "protocolo": "Condición inicial y acta de disponibilidad del recinto",
+   "orden": 1
+  },
+  {
+   "tipo": "Sala espejo",
+   "zona": "CPD",
+   "etapa": "E01",
+   "nombre": "Habilitación",
+   "protocolo": "Obra civil, resistencia al fuego, climatización y eléctrica (en los CPD)",
+   "orden": 2
+  },
+  {
+   "tipo": "Sala espejo",
+   "zona": "CPD",
+   "etapa": "E02",
+   "nombre": "Montaje",
+   "protocolo": "Racks, servidores, almacenamiento, conmutación y pantallas, con número de serie",
+   "orden": 3
+  },
+  {
+   "tipo": "Sala espejo",
+   "zona": "CPD",
+   "etapa": "E03",
+   "nombre": "Configuración y pruebas de conmutación",
+   "protocolo": "Configuración y pruebas de conmutación",
+   "orden": 4
+  },
+  {
+   "tipo": "Sala espejo",
+   "zona": "CPD",
+   "etapa": "E04",
+   "nombre": "Capacitación",
+   "protocolo": "Lista de asistencia",
+   "orden": 5
+  }
+ ],
+ "ejecuto": [
+  {
+   "valor": "Visionaria",
+   "requiere_nombre": false
+  },
+  {
+   "valor": "Dictek",
+   "requiere_nombre": false
+  },
+  {
+   "valor": "Santander Import",
+   "requiere_nombre": false
+  },
+  {
+   "valor": "Distribuidora eléctrica",
+   "requiere_nombre": false
+  },
+  {
+   "valor": "COAR",
+   "requiere_nombre": false
+  },
+  {
+   "valor": "Otro",
+   "requiere_nombre": true
+  }
+ ],
+ "archivo": [
+  "Foto",
+  "Video",
+  "Protocolo (PDF)",
+  "Medición OTDR",
+  "Medición de puesta a tierra",
+  "Certificado",
+  "Guía de despacho",
+  "Acta"
+ ]
+}

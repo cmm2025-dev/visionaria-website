@@ -82,11 +82,11 @@ zonas (`Nucleo`, `Entrada`, `Salida`) dentro de la carpeta de la app y ninguna c
 | E1.5 | Publicación en `main` | ✅ 25-12-2026 (`ceac6db`) |
 | E1.6 | Segunda instancia del servicio (`car-parte`) y revisión de las planillas `CAR-04-PL-00x` | ⛔ servidor conectado, planillas |
 | E1.7 | Piloto en el frente CPD con Dropbox real | ⛔ variables de Vercel, cuenta técnica, supervisores cargados |
-| E1.8 | Lectura de `Entrada`: listas del parte diario y extracto del registro maestro (hojas «Puntos» y «Feriados»), publicados por el servicio en `Nucleo/Estado/` para la app | 🔄 servicio listo; falta que la app lea `Nucleo/Estado/` y el archivo de listas publicado |
+| E1.8 | Lectura de `Entrada`: listas del parte diario y extracto del registro maestro (hojas «Puntos» y «Feriados»), publicados por el servicio en `Nucleo/Estado/` para la app | ✅ 25-12-2026 (en la rama; falta probar con la cuenta técnica real, E0.6) |
 
 **Criterios de aceptación (traspaso):**
 - [ ] Un supervisor externo captura sin señal, envía al recuperarla, y el registro llega a la planilla de su frente, en `Salida/Planillas de terreno/` (E1.7).
-- [ ] Las listas del parte diario se leen de `Entrada/Listas del parte diario/` (E1.8).
+- [x] Las listas del parte diario se leen de `Entrada/Listas del parte diario/` (E1.8): el servicio las publica en `Nucleo/Estado/` y la app, la validación de subidas y el panel las usan; sin lectura, la copia incluida.
 - [x] No ve registros de otra empresa ni de otra zona, ni los módulos de gestión (pruebas automáticas).
 - [x] Al vencer su fecha de término pierde el acceso (pruebas automáticas).
 
@@ -100,7 +100,7 @@ Base: ES-002 §3 y ES-001 §7. Es la entrega más grande; se divide así:
 |---|---|---|
 | E2.1 | **Motor de plazos:** fecha límite de cada tipo de plazo de `plazos.json` (días hábiles y corridos, «antes de», inmediato, fijado por el documento, mensual, estado de pago siguiente), feriados, semáforo y alertas a 5 y 2 días hábiles (criterio interno). Pruebas unitarias | ✅ 25-12-2026 |
 | E2.2 | **Libro en el servicio:** tablas `comunicaciones`, `com_documentos`, `com_eventos`, `plazos` y `feriados`; folios `CAR-CL-`, `CAR-INT-`, `CAR-EXT-` y `COAR-<n>` correlativos sin huecos; huella SHA-256 y hora del servidor; estados y «Vencida» automática; correcciones como folio nuevo que cita al anterior | ✅ 25-12-2026 |
-| E2.3 | **Correspondencia:** el servicio registra las copias que el Administrador deja en `Entrada/Correspondencia/` (`.eml` y `.msg`), con folio, huella y fecha de efecto (cl. 36.1); las reconoce por su huella y no las mueve. Feriados leídos del extracto del registro maestro (E1.8) | ⛔ extracto publicado y ejemplo de correo |
+| E2.3 | **Correspondencia:** el servicio registra las copias que el Administrador deja en `Entrada/Correspondencia/` (`.eml` y `.msg`), con folio, huella y fecha de efecto (cl. 36.1); las reconoce por su huella y no las mueve. Feriados leídos del extracto del registro maestro (E1.8) | 🔄 feriados ✅ (del extracto, con recálculo de plazos abiertos); correspondencia ⛔ ejemplo de correo |
 | E2.4 | **Intranet «Comunicaciones»** (solo `gestion`): libro, plazos con semáforo, búsqueda, ficha del folio y alta o cambio de estado, que viajan al servicio por la cola | ⏳ |
 | E2.5 | **Hechos e instrucciones:** pantalla en la app (`tecnico` registra sin ver el listado; `terreno_externo` no la ve), cola `_Colas/Hechos/`, tablas `hechos` y `hecho_envios`; correo INT al crearse; aviso a los 20 días de un hecho (la ampliación vence el día 30) y 2 días antes del vencimiento de una instrucción; un hecho abre su folio y su plazo | ⏳ |
 | E2.6 | **Expediente por tema e importación:** exportación ordenada de folios y documentos de un hecho, multa o reclamo; importación del libro llevado fuera del sistema, con sus fechas originales | ⏳ |
@@ -110,13 +110,13 @@ Base: ES-002 §3 y ES-001 §7. Es la entrega más grande; se divide así:
 - [x] Folios correlativos sin huecos (E2.2): numeración en la misma transacción que el folio; probado que una solicitud fallida no deja hueco.
 - [ ] Huella SHA-256 y hora del servidor en cada folio y documento (E2.2 ✅ folios y eventos, con cadena verificable; E2.3 documentos).
 - [x] Sin borrado: una corrección es un folio nuevo que cita al anterior (E2.2): la base rechaza UPDATE, DELETE y TRUNCATE en el libro.
-- [ ] Fechas límite calculadas con `plazos.json` y la tabla de feriados (E2.1, E2.3).
+- [x] Fechas límite calculadas con `plazos.json` y la tabla de feriados (E2.1, E2.3): feriados del extracto del registro maestro; si la tabla cambia, los plazos abiertos se recalculan con un evento «plazo», sin tocar el folio.
 - [ ] Alertas a 5 y a 2 días, y estado «Vencida» automático (E2.1, E2.2, E2.7).
 - [ ] Expediente por tema exportable (E2.6).
 - [ ] Importa el libro llevado fuera del sistema, conservando las fechas originales (E2.6).
 - [ ] Ningún correo sale a COAR ni al Inspector Fiscal (pruebas de `correo.py`, ya existentes, y nuevas de E2.5).
 
-**Dependencias externas:** el extracto del registro maestro en `Entrada/Registro maestro/` (mientras tanto, los feriados de 2027 y 2028 están en la configuración) · modelos de carta `CAR-09-MD-001`
+**Dependencias externas:** ~~el extracto del registro maestro~~ (publicado el 25-12-2026) · un ejemplo de `.eml` o `.msg` para la correspondencia · modelos de carta `CAR-09-MD-001`
 (pendiente 4 de la Sala; no bloquean, el libro funciona sin ellos).
 
 ---
@@ -192,6 +192,7 @@ Una línea por avance, la más reciente arriba. Incluye lo hecho, lo probado y l
 
 | Fecha | Fase | Avance |
 |---|---|---|
+| 25-12-2026 | E1.8 (app) y E2.3 (feriados) | **Listas reales revisadas** (`CAR-04-LS-001_Listas_parte_diario_2026-12-25.xlsx`): 40 filas de «Hecho» (Punto de cámara E00–E12; Plaza de peaje E00–E04; CPD principal, CPD secundario, CENCO y Sala espejo E00–E04; Acceso web E01–E02), «Ejecutó» con «Otro» que pide nombre, «Archivo» con 8 valores; todas sus llaves existen en «Puntos». **App:** el servidor lee `Nucleo/Estado/catalogo.json` y `listas.json` con la cuenta técnica, por el id de la raíz (`src/lib/estadoNucleo.ts`), los guarda 5 minutos y da a la app, a la validación de subidas y al panel el mismo catálogo (37 ubicaciones), etapas, tomas guiadas (del texto de «Protocolo», separadas por coma o punto y coma; PDF, OTDR, video, protocolo firmado, as-built y acta firmada quedan como documentos que se entregan aparte) y «Ejecutó»; sin lectura, la última buena o la copia incluida (`estado.json`, hecha con los dos archivos reales). Sale el catálogo del traspaso (34 ubicaciones). **Feriados (E2.3):** los 35 del extracto coinciden uno a uno con los cargados para 2027 y 2028 y suman 08-12-2026 y 25-12-2026; la tabla cubre desde el mes de su primer feriado; si cambia, los plazos del contrato de folios abiertos se recalculan con un evento «plazo» (fecha anterior y nueva) sin modificar el folio. Pruebas: servicio 73 en verde (con base de prueba), aislamiento 93 de 93, compilación y lint |
 | 25-12-2026 | E1.8 (servicio) | Lectura de `Entrada` en el servicio (`parte/entrada.py`): toma el único archivo vigente por prefijo (ignora «Reemplazadas»; si hay más de uno o falta, avisa y no publica), lee el .xlsx sin modificarlo, valida («Puntos»: código único, frente conocido, coordenadas en Chile; «Feriados»: fechas de Excel sin repetir; «Hecho»: tipo de ubicación existente en «Puntos», etapa E00–E99, orden entero, sin repetidos; «Ejecutó»: Sí/No) y publica `catalogo.json`, `feriados.json` y `listas.json` en `Nucleo/Estado/` solo si cambiaron; si el extracto falla, las listas se validan contra el último catálogo bueno. El motor de plazos usa los feriados del extracto. Revisado el extracto real publicado (37 puntos, 35 feriados) con el conector de Dropbox: el catálogo difiere del traspaso (entran 4 «Acceso web», sale `COM-PIL`, tipos nuevos). 13 pruebas nuevas en verde. El archivo de listas todavía no está en `Entrada` |
 | 25-12-2026 | E0.5 | Traspaso actualizado (ES-003 §3.4, acceso acotado). En el código: CAR solo con su cuenta técnica (sin respaldo de la app de la empresa); nadie recibe token de Dropbox, todos suben por enlace de un archivo (también terreno y gestión); fotos en `Nucleo/Fotos/<zona>/<ubicación>/<etapa>`, colas en `Nucleo/Colas/…`; el servidor no emite enlaces fuera de esas carpetas (ni en `Entrada`, `Salida`, la Sala u Operaciones); el servicio no sale de `/CAR` (`PARTE_SOLO_DENTRO`), no modifica `Entrada` (`PARTE_SOLO_LECTURA`) y traduce las rutas reales de Dropbox a la etiqueta antes de revisarlas. 90 pruebas de aislamiento y 4 nuevas del servicio en verde. Falta la parte de Dropbox (E0.6) |
 | 25-12-2026 | E2.3 (parcial) | Feriados de 2027 recibidos (17, de los que 10 descuentan días hábiles) y cargados. Revisados: días de la semana, Viernes Santo desde la Pascua (28-03-2027), traslados al 28-06 y 11-10, 31-10 sin traslado y feriado adicional del 17-09 (Ley 20.983). 5 pruebas nuevas (27 del motor en verde). Con la firma del 28-12-2026: CTAIMA vence el 31-12-2026, pólizas el 05-01-2027 y cronograma el 12-01-2027 |

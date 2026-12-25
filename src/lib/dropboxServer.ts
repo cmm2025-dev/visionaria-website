@@ -191,6 +191,27 @@ async function dropboxApi<T>(project: Project, route: string, body: unknown): Pr
   return data as T;
 }
 
+/**
+ * A small JSON file the office service publishes for the app (Nucleo/Estado), read by the server with the project's
+ * own Dropbox identity. Null when it is not there; throws when Dropbox cannot be asked.
+ */
+export async function leerJsonDropbox(project: Project, ruta: string): Promise<unknown | null> {
+  if (rutaProhibida(project, ruta)) throw new Error('Ruta prohibida.');
+  const credenciales = requireDropboxEnv(project);
+  const { token } = await freshAccessToken(credenciales);
+  const root = await pathRootFor(credenciales.appKey, token);
+  // Dropbox-API-Arg is an HTTP header: non-ASCII characters go escaped, as Dropbox asks.
+  const arg = JSON.stringify({ path: conAlias(project, ruta) }).replace(/[\u007f-\uffff]/g, c => `\\u${c.charCodeAt(0).toString(16).padStart(4, '0')}`);
+  const headers: Record<string, string> = { Authorization: `Bearer ${token}`, 'Dropbox-API-Arg': arg };
+  if (root) headers['Dropbox-API-Path-Root'] = JSON.stringify({ '.tag': 'root', root });
+  const res = await fetch('https://content.dropboxapi.com/2/files/download', { method: 'POST', headers });
+  if (res.status === 409) return null;
+  if (!res.ok) throw new DropboxServerError(`Dropbox respondió ${res.status}`, res.status, (await res.text()).slice(0, 200));
+  const largo = Number(res.headers.get('content-length') ?? 0);
+  if (largo > 2_000_000) throw new Error('El archivo de estado es demasiado grande.');
+  return JSON.parse(await res.text());
+}
+
 export type EstadoSubida =
   | { estado: 'ya'; id: string; path_display: string }
   | { estado: 'conflicto' }
