@@ -148,3 +148,27 @@ de cada archivo. Mover o renombrar la carpeta en Dropbox no obliga a cambiar nad
 Todos los comandos llevan `-p car-parte` (por ejemplo `docker compose -p car-parte exec parte python3 -m parte estado
 --comuna CPD`). `PARTE_RUTAS_PROHIBIDAS` hace que cualquier operación sobre la Sala falle antes de llegar a Dropbox.
 Las zonas son `R160`, `LPR` y `CPD`; mientras dure el piloto, las colas son las de `_Colas/Parte diario/_PILOTO/<Zona>`.
+
+## Libro de comunicaciones (Costa Arauco)
+
+Registro único, numerado y de solo agregar de las comunicaciones formales y de las decisiones internas
+(CAR-01-ES-002 §3). Se activa con el bloque `libro` de `proyecto.json` (ver `ejemplos/costa-arauco/proyecto.json`):
+
+- `codigo`: el del proyecto; los folios son `CAR-CL-0001`, `CAR-INT-0001`, `CAR-EXT-0001` y `COAR-<número de COAR>`.
+- `libro.cola`: la cola de solicitudes que deja la Intranet. Cada solicitud va firmada con el token del panel del
+  proyecto (`PARTE_PANEL_TOKEN`); una sin firma válida se rechaza.
+- `libro.direccion` y `libro.administrador`: quiénes pueden registrar la aprobación de la Dirección y la firma del
+  Administrador de Contrato.
+- `destinatarios.plazos`: quiénes reciben las alertas internas de plazo (solo roles de gestión y personas, regla 12).
+- `feriados`: fechas «AAAA-MM-DD», hasta que se lean del registro maestro.
+
+Las filas del libro no se pueden modificar ni borrar: lo impide la base. Una corrección es un folio nuevo que cita al
+anterior. Cada folio y cada evento llevan la hora del servidor y una huella SHA-256 encadenada:
+
+```bash
+./parte.sh libro               # una pasada: solicitudes, «Vencida» y alertas de plazo
+./parte.sh libro-verificar     # recalcula las huellas y revisa que la numeración no tenga huecos
+```
+
+Las pruebas del libro corren contra un PostgreSQL de prueba: `PARTE_DB_PRUEBA=postgresql://…/postgres python3 -m
+unittest discover -s tests` (sin esa variable se saltan).

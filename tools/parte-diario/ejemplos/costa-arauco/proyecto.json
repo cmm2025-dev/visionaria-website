@@ -1,6 +1,7 @@
 {
   "licitacion": "SCCA 04-DS150",
   "nombre": "Costa Arauco",
+  "codigo": "CAR",
   "asunto_max": 120,
   "dominios_internos": [
     "visionaria.cl"
@@ -12,7 +13,20 @@
     "fallas": [
       "cmejias@visionaria.cl",
       "iandaur@visionaria.cl"
+    ],
+    "plazos": [
+      "cmejias@visionaria.cl",
+      "iandaur@visionaria.cl"
     ]
   },
-  "feriados": []
+  "feriados": [],
+  "libro": {
+    "cola": "/CAR/_Colas/Comunicaciones",
+    "direccion": [
+      "cmejias@visionaria.cl"
+    ],
+    "administrador": [
+      "iandaur@visionaria.cl"
+    ]
+  }
 }

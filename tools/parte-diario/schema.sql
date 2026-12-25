@@ -171,3 +171,89 @@ CREATE TABLE IF NOT EXISTS correos (
   proveedor_id  text                           -- id que devolvió Resend
 );
 CREATE INDEX IF NOT EXISTS correos_evento ON correos (evento);
+
+-- Libro de comunicaciones (Costa Arauco, CAR-01-ES-002 §3). Registro único, numerado y de solo agregar: ninguna fila
+-- se modifica ni se borra (lo impiden los disparadores de abajo). El estado de un folio es su último evento de estado;
+-- una corrección es un folio nuevo que cita al anterior. Cada folio y cada evento llevan la hora del servidor y una
+-- huella SHA-256; la de cada evento incluye la del anterior, así que alterar una fila rompe la cadena.
+CREATE TABLE IF NOT EXISTS com_series (
+  serie   text PRIMARY KEY,                    -- CL / INT / EXT
+  ultimo  integer NOT NULL DEFAULT 0           -- último número asignado; sube en la misma transacción que el folio
+);
+CREATE TABLE IF NOT EXISTS comunicaciones (
+  folio           text PRIMARY KEY,            -- CAR-CL-0001, CAR-INT-0001, CAR-EXT-0001, COAR-<código propio>
+  serie           text NOT NULL,               -- CL / INT / EXT / COAR
+  numero          integer,                     -- correlativo de la serie (sin valor en COAR)
+  sentido         text NOT NULL CHECK (sentido IN ('entrante', 'saliente', 'interno')),
+  tipo            text NOT NULL CHECK (tipo IN ('INT', 'CL', 'EXT')),
+  asunto          text NOT NULL,
+  tema            text NOT NULL,
+  remitente       text,
+  destinatarios   jsonb NOT NULL DEFAULT '[]',
+  copias          jsonb NOT NULL DEFAULT '[]',
+  clausula        text,                        -- cláusula o norma que lo motiva
+  relaciones      jsonb NOT NULL DEFAULT '{}', -- hechos, órdenes, multas, estados de pago, folio al que responde
+  decision_mayor  boolean NOT NULL DEFAULT false,  -- necesita la aprobación de la Dirección (ES-002 §3.3)
+  plazo           jsonb,                       -- {id, gatillo, evento, fijada} o {base} con que se calculó el límite
+  limite          date,
+  limite_hora     timestamptz,
+  plazo_notas     jsonb NOT NULL DEFAULT '[]',
+  responsable     text,
+  fecha_documento timestamptz,                 -- la del documento, informativa
+  corrige         text REFERENCES comunicaciones (folio),
+  origen          text NOT NULL,               -- intranet / correspondencia / importado / hecho
+  registrado_por  text NOT NULL,
+  registrado_en   timestamptz NOT NULL,        -- hora del servidor
+  solicitud_id    text UNIQUE,                 -- la solicitud de la cola que lo creó (una sola vez)
+  huella          text NOT NULL
+);
+CREATE INDEX IF NOT EXISTS comunicaciones_limite ON comunicaciones (limite);
+CREATE TABLE IF NOT EXISTS com_eventos (
+  id              bigserial PRIMARY KEY,
+  folio           text NOT NULL REFERENCES comunicaciones (folio),
+  clase           text NOT NULL CHECK (clase IN ('estado', 'nota', 'correccion')),
+  estado          text,                        -- el estado al que pasa (clase «estado»)
+  detalle         jsonb NOT NULL DEFAULT '{}', -- acuse: {fecha, medio, evidencia}; respuesta: {folio}; …
+  por             text NOT NULL,
+  registrado_en   timestamptz NOT NULL,        -- hora del servidor
+  solicitud_id    text UNIQUE,
+  huella_anterior text NOT NULL,               -- la del evento anterior del folio, o la del folio
+  huella          text NOT NULL
+);
+CREATE INDEX IF NOT EXISTS com_eventos_folio ON com_eventos (folio, id);
+CREATE TABLE IF NOT EXISTS com_documentos (
+  id              bigserial PRIMARY KEY,
+  folio           text NOT NULL REFERENCES comunicaciones (folio),
+  nombre          text NOT NULL,
+  ruta            text,                        -- bajo la raíz del proyecto (por id), nunca con el nombre de la carpeta
+  dropbox_id      text,
+  sha256          text NOT NULL,
+  bytes           bigint,
+  por             text NOT NULL,
+  registrado_en   timestamptz NOT NULL,
+  UNIQUE (folio, sha256)
+);
+CREATE TABLE IF NOT EXISTS com_alertas (
+  folio           text NOT NULL REFERENCES comunicaciones (folio),
+  alerta          text NOT NULL,               -- 5_dias / 2_dias / vencida
+  limite          date NOT NULL,               -- la fecha límite a la que se refería
+  enviada_en      timestamptz NOT NULL DEFAULT clock_timestamp(),
+  resultado       text,
+  PRIMARY KEY (folio, alerta, limite)
+);
+CREATE OR REPLACE FUNCTION com_solo_agregar() RETURNS trigger LANGUAGE plpgsql AS $$
+BEGIN
+  RAISE EXCEPTION 'El libro de comunicaciones es de solo agregar: % en % no está permitido.', TG_OP, TG_TABLE_NAME;
+END $$;
+DROP TRIGGER IF EXISTS comunicaciones_solo_agregar ON comunicaciones;
+CREATE TRIGGER comunicaciones_solo_agregar BEFORE UPDATE OR DELETE ON comunicaciones FOR EACH ROW EXECUTE FUNCTION com_solo_agregar();
+DROP TRIGGER IF EXISTS com_eventos_solo_agregar ON com_eventos;
+CREATE TRIGGER com_eventos_solo_agregar BEFORE UPDATE OR DELETE ON com_eventos FOR EACH ROW EXECUTE FUNCTION com_solo_agregar();
+DROP TRIGGER IF EXISTS com_documentos_solo_agregar ON com_documentos;
+CREATE TRIGGER com_documentos_solo_agregar BEFORE UPDATE OR DELETE ON com_documentos FOR EACH ROW EXECUTE FUNCTION com_solo_agregar();
+DROP TRIGGER IF EXISTS comunicaciones_sin_truncar ON comunicaciones;
+CREATE TRIGGER comunicaciones_sin_truncar BEFORE TRUNCATE ON comunicaciones FOR EACH STATEMENT EXECUTE FUNCTION com_solo_agregar();
+DROP TRIGGER IF EXISTS com_eventos_sin_truncar ON com_eventos;
+CREATE TRIGGER com_eventos_sin_truncar BEFORE TRUNCATE ON com_eventos FOR EACH STATEMENT EXECUTE FUNCTION com_solo_agregar();
+DROP TRIGGER IF EXISTS com_documentos_sin_truncar ON com_documentos;
+CREATE TRIGGER com_documentos_sin_truncar BEFORE TRUNCATE ON com_documentos FOR EACH STATEMENT EXECUTE FUNCTION com_solo_agregar();

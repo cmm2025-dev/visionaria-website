@@ -1,0 +1,462 @@
+"""Libro de comunicaciones (Costa Arauco, CAR-01-ES-002 §3; E2.2 del traspaso CAR-01-ES-003).
+
+Registro único, numerado y de solo agregar de toda comunicación formal, entrante o saliente, y de toda decisión o
+instrucción interna. Solo el servicio escribe en él, así que los folios son correlativos y sin huecos.
+
+- Folios: <código>-CL-0001 (salientes a COAR), <código>-INT-0001 (internas), <código>-EXT-0001 (terceros) y
+  COAR-<código propio> (entrantes de COAR). El código es el del proyecto en proyecto.json («codigo»).
+- Nada se modifica ni se borra (lo impide también la base). El estado de un folio es su último evento de estado; una
+  corrección es un folio nuevo que cita al anterior.
+- Hora del servidor y huella SHA-256 en cada folio y cada evento; la huella de un evento incluye la del anterior, y
+  `verificar` recorre la cadena.
+- Estados (ES-002 §3.2): salientes Borrador → Revisión técnica → Aprobación de la Dirección (si es decisión mayor) →
+  Firma del Administrador → Enviada → Acuse → Respondida o cerrada; entrantes Recibida → Respondida o cerrada;
+  internas Registrada → Respondida o cerrada. «Vencida» se agrega sola cuando pasa el plazo sin cierre.
+- La aprobación de la Dirección y la firma del Administrador solo las registran las personas que proyecto.json nombra
+  para eso («libro»: «direccion», «administrador»).
+- Plazos con el motor de `plazos.py`. Alertas internas a 5 y 2 días hábiles y al vencer, por correo INT (correo.py) al
+  rol «plazos» de proyecto.json. El sistema nunca envía nada a COAR ni al Inspector Fiscal.
+
+Las solicitudes llegan por la cola <libro.cola> (un JSON por solicitud, firmado con HMAC-SHA256 con el token del panel
+del proyecto, el mismo que conoce la Intranet), así que nadie puede dejar un JSON en Dropbox a nombre de otro.
+"""
+import datetime
+import hashlib
+import hmac
+import json
+import logging
+import os
+import re
+
+from psycopg.types.json import Jsonb
+
+from . import correo, plazos
+from .dropbox import DropboxError
+
+log = logging.getLogger('parte.libro')
+VERSION = 1
+SERIES = {'saliente': {'CL'}, 'interno': {'INT'}, 'externo': {'EXT'}}
+SERIE_DE_TIPO = {'CL': 'CL', 'INT': 'INT', 'EXT': 'EXT'}
+CERRADO = 'Respondida o cerrada'
+VENCIDA = 'Vencida'
+ESTADOS = {
+    'saliente': ['Borrador', 'Revisión técnica', 'Aprobación de la Dirección', 'Firma del Administrador', 'Enviada', 'Acuse', CERRADO],
+    'entrante': ['Recibida', CERRADO],
+    'interno': ['Registrada', CERRADO],
+}
+FOLIO_COAR = re.compile(r'^[A-Za-z0-9][A-Za-z0-9/._-]{0,40}$')
+CHILE = datetime.timezone(datetime.timedelta(hours=-3))  # solo para mostrar; las fechas límite se comparan por día
+
+
+class LibroError(ValueError):
+    pass
+
+
+def ahora():
+    return datetime.datetime.now(datetime.timezone.utc).replace(microsecond=0)
+
+
+def hoy_chile():
+    try:
+        from zoneinfo import ZoneInfo
+        return datetime.datetime.now(ZoneInfo('America/Santiago')).date()
+    except Exception:
+        return datetime.datetime.now(CHILE).date()
+
+
+def canonico(obj):
+    def conv(v):
+        if isinstance(v, datetime.datetime):
+            return v.astimezone(datetime.timezone.utc).isoformat()
+        if isinstance(v, datetime.date):
+            return v.isoformat()
+        raise TypeError(type(v))
+    return json.dumps(obj, sort_keys=True, ensure_ascii=False, separators=(',', ':'), default=conv)
+
+
+def huella(obj):
+    return hashlib.sha256(canonico(obj).encode('utf-8')).hexdigest()
+
+
+def config():
+    p = correo.proyecto() or {}
+    libro = p.get('libro') or {}
+    return {
+        'codigo': str(p.get('codigo') or '').strip(),
+        'cola': str(libro.get('cola') or '').rstrip('/'),
+        'direccion': [x.lower() for x in libro.get('direccion') or []],
+        'administrador': [x.lower() for x in libro.get('administrador') or []],
+        'feriados': plazos.Feriados.del_proyecto(p),
+    }
+
+
+# --- Folios y eventos ------------------------------------------------------------------------------------------------
+
+CAMPOS_FOLIO = ('folio', 'serie', 'numero', 'sentido', 'tipo', 'asunto', 'tema', 'remitente', 'destinatarios', 'copias',
+                'clausula', 'relaciones', 'decision_mayor', 'plazo', 'limite', 'limite_hora', 'plazo_notas', 'responsable',
+                'fecha_documento', 'corrige', 'origen', 'registrado_por', 'registrado_en', 'solicitud_id')
+
+
+def _texto(s, campo, maximo=300, obligatorio=True):
+    v = str(s or '').strip()
+    if obligatorio and not v:
+        raise LibroError('Falta «%s».' % campo)
+    if len(v) > maximo:
+        raise LibroError('«%s» supera los %d caracteres.' % (campo, maximo))
+    return v or None
+
+
+def _lista(v, campo):
+    if v is None:
+        return []
+    if not isinstance(v, list) or not all(isinstance(x, str) and x.strip() for x in v) or len(v) > 50:
+        raise LibroError('«%s» debe ser una lista de textos.' % campo)
+    return [x.strip() for x in v]
+
+
+def _fecha_hora(v, campo):
+    if v in (None, ''):
+        return None
+    try:
+        d = datetime.datetime.fromisoformat(str(v).replace('Z', '+00:00'))
+    except ValueError:
+        raise LibroError('«%s» no es una fecha válida.' % campo)
+    return d if d.tzinfo else d.replace(tzinfo=CHILE)
+
+
+def _plazo(p, feriados):
+    """(definición guardada, límite, límite con hora, notas) de la solicitud."""
+    if not p:
+        return None, None, None, []
+    if not isinstance(p, dict):
+        raise LibroError('El plazo no es válido.')
+    if p.get('id'):
+        definicion = plazos.contrato().get(p['id'])
+        if not definicion:
+            raise LibroError('Plazo desconocido: %s.' % p['id'])
+        gatillo = _fecha_hora(p.get('gatillo'), 'gatillo del plazo')
+        if not gatillo and definicion['plazo']['unidad'] not in ('antes_de', 'fijado_por_documento'):
+            raise LibroError('El plazo %s necesita la fecha del hecho que lo gatilla.' % p['id'])
+        try:
+            r = plazos.calcular(definicion, gatillo or ahora(), feriados, evento=p.get('evento'), fijada=p.get('fijada'))
+        except (plazos.PlazoError, ValueError) as e:
+            raise LibroError(str(e))
+        guardado = {k: p[k] for k in ('id', 'gatillo', 'evento', 'fijada') if p.get(k)}
+        guardado['base'] = definicion.get('base')
+        return guardado, r['limite'], r['limite_hora'], r['notas']
+    if p.get('limite'):
+        try:
+            limite = datetime.date.fromisoformat(str(p['limite']))
+        except ValueError:
+            raise LibroError('La fecha límite no es válida.')
+        return {'limite_manual': limite.isoformat(), 'base': _texto(p.get('base'), 'base del plazo', 200)}, limite, None, []
+    raise LibroError('El plazo necesita «id» (de plazos_contrato.json) o «limite» y «base».')
+
+
+def _siguiente_numero(conn, serie):
+    conn.execute('INSERT INTO com_series (serie) VALUES (%s) ON CONFLICT (serie) DO NOTHING', (serie,))
+    return conn.execute('UPDATE com_series SET ultimo = ultimo + 1 WHERE serie=%s RETURNING ultimo', (serie,)).fetchone()['ultimo']
+
+
+def registrar(conn, s, por, origen='intranet', cfg=None):
+    """Crea un folio desde una solicitud validada. Devuelve el folio. No hace commit (lo hace quien llama)."""
+    cfg = cfg or config()
+    if s.get('id') and conn.execute('SELECT folio FROM comunicaciones WHERE solicitud_id=%s', (s['id'],)).fetchone():
+        return conn.execute('SELECT folio FROM comunicaciones WHERE solicitud_id=%s', (s['id'],)).fetchone()['folio']
+    sentido = s.get('sentido')
+    if sentido not in ESTADOS:
+        raise LibroError('«sentido» debe ser entrante, saliente o interno.')
+    tipo = s.get('tipo')
+    if tipo not in ('INT', 'CL', 'EXT'):
+        raise LibroError('«tipo» debe ser INT, CL o EXT.')
+    if sentido == 'interno' and tipo != 'INT':
+        raise LibroError('Una comunicación interna es de tipo INT.')
+    if sentido != 'interno' and tipo == 'INT':
+        raise LibroError('Una comunicación INT es interna.')
+    if not cfg['codigo']:
+        raise LibroError('Falta «codigo» del proyecto en proyecto.json.')
+    corrige = s.get('corrige')
+    if corrige and not conn.execute('SELECT 1 FROM comunicaciones WHERE folio=%s', (corrige,)).fetchone():
+        raise LibroError('El folio que se corrige no existe: %s.' % corrige)
+    if sentido == 'entrante' and tipo == 'CL':
+        codigo = _texto(s.get('folio_coar'), 'número de COAR', 41)
+        if not FOLIO_COAR.match(codigo):
+            raise LibroError('El número de COAR no es válido.')
+        folio, serie, numero = 'COAR-' + codigo, 'COAR', None
+        if conn.execute('SELECT 1 FROM comunicaciones WHERE folio=%s', (folio,)).fetchone():
+            raise LibroError('Ya existe %s.' % folio)
+    else:
+        serie = SERIE_DE_TIPO[tipo]
+        numero = _siguiente_numero(conn, serie)
+        folio = '%s-%s-%04d' % (cfg['codigo'], serie, numero)
+    tema = _texto(s.get('tema'), 'tema', 120)
+    plazo_guardado, limite, limite_hora, notas = _plazo(s.get('plazo'), cfg['feriados'])
+    fila = {
+        'folio': folio, 'serie': serie, 'numero': numero, 'sentido': sentido, 'tipo': tipo,
+        # El asunto sigue la regla 15 de la Sala, armado por correo.py con el prefijo del proyecto.
+        'asunto': correo.asunto(tipo, tema), 'tema': correo.tema_normalizado(tema),
+        'remitente': _texto(s.get('remitente'), 'remitente', 200, obligatorio=False),
+        'destinatarios': _lista(s.get('destinatarios'), 'destinatarios'), 'copias': _lista(s.get('copias'), 'copias'),
+        'clausula': _texto(s.get('clausula'), 'cláusula', 200, obligatorio=False),
+        'relaciones': s.get('relaciones') if isinstance(s.get('relaciones'), dict) else {},
+        'decision_mayor': bool(s.get('decision_mayor')),
+        'plazo': plazo_guardado, 'limite': limite, 'limite_hora': limite_hora, 'plazo_notas': notas,
+        'responsable': _texto(s.get('responsable'), 'responsable', 200, obligatorio=False),
+        'fecha_documento': _fecha_hora(s.get('fecha_documento'), 'fecha del documento'),
+        'corrige': corrige, 'origen': origen, 'registrado_por': por.lower(), 'registrado_en': ahora(),
+        'solicitud_id': s.get('id'),
+    }
+    fila['huella'] = huella({k: fila[k] for k in CAMPOS_FOLIO})
+    conn.execute('INSERT INTO comunicaciones (%s, huella) VALUES (%s)' % (', '.join(CAMPOS_FOLIO), ', '.join(['%s'] * (len(CAMPOS_FOLIO) + 1))),
+                 [Jsonb(fila[k]) if k in ('destinatarios', 'copias', 'relaciones', 'plazo_notas') or (k == 'plazo' and fila[k]) else fila[k]
+                  for k in CAMPOS_FOLIO] + [fila['huella']])
+    _evento(conn, folio, 'estado', ESTADOS[sentido][0], {}, por, None)
+    if corrige:
+        _evento(conn, corrige, 'correccion', None, {'folio': folio}, por, None)
+    return folio
+
+
+def _ultima_huella(conn, folio):
+    r = conn.execute('SELECT huella FROM com_eventos WHERE folio=%s ORDER BY id DESC LIMIT 1', (folio,)).fetchone()
+    return r['huella'] if r else conn.execute('SELECT huella FROM comunicaciones WHERE folio=%s', (folio,)).fetchone()['huella']
+
+
+def _evento(conn, folio, clase, estado, detalle, por, solicitud_id):
+    # Un evento por folio a la vez: así la cadena de huellas no se bifurca.
+    conn.execute('SELECT pg_advisory_xact_lock(hashtext(%s))', (folio,))
+    anterior = _ultima_huella(conn, folio)
+    e = {'folio': folio, 'clase': clase, 'estado': estado, 'detalle': detalle, 'por': por.lower(), 'registrado_en': ahora(),
+         'solicitud_id': solicitud_id, 'huella_anterior': anterior}
+    e['huella'] = huella(e)
+    conn.execute('''INSERT INTO com_eventos (folio, clase, estado, detalle, por, registrado_en, solicitud_id, huella_anterior, huella)
+                    VALUES (%s,%s,%s,%s,%s,%s,%s,%s,%s)''',
+                 (folio, clase, estado, Jsonb(detalle), e['por'], e['registrado_en'], solicitud_id, anterior, e['huella']))
+    return e
+
+
+def estado_actual(conn, folio):
+    """El último estado del folio, sin contar «Vencida» (que se agrega aparte), y si está vencido."""
+    filas = conn.execute("SELECT estado FROM com_eventos WHERE folio=%s AND clase='estado' ORDER BY id", (folio,)).fetchall()
+    estados = [f['estado'] for f in filas]
+    sin_vencida = [e for e in estados if e != VENCIDA]
+    return (sin_vencida[-1] if sin_vencida else None), VENCIDA in estados
+
+
+def cambiar_estado(conn, folio, nuevo, por, detalle=None, solicitud_id=None, cfg=None):
+    """Agrega el evento de estado si la transición vale. Devuelve el evento. No hace commit."""
+    cfg = cfg or config()
+    if solicitud_id and conn.execute('SELECT 1 FROM com_eventos WHERE solicitud_id=%s', (solicitud_id,)).fetchone():
+        return None
+    c = conn.execute('SELECT sentido, decision_mayor FROM comunicaciones WHERE folio=%s', (folio,)).fetchone()
+    if not c:
+        raise LibroError('No existe el folio %s.' % folio)
+    orden = ESTADOS[c['sentido']]
+    if nuevo not in orden:
+        raise LibroError('«%s» no es un estado de una comunicación %s.' % (nuevo, c['sentido']))
+    actual, _ = estado_actual(conn, folio)
+    if actual == CERRADO:
+        raise LibroError('%s está cerrada: una corrección es un folio nuevo que la cita.' % folio)
+    if orden.index(nuevo) <= orden.index(actual):
+        raise LibroError('%s ya está en «%s»: los estados solo avanzan.' % (folio, actual))
+    pasados = {e['estado'] for e in conn.execute("SELECT estado FROM com_eventos WHERE folio=%s AND clase='estado'", (folio,)).fetchall()}
+    detalle = detalle if isinstance(detalle, dict) else {}
+    quien = por.lower()
+    if nuevo == 'Aprobación de la Dirección' and quien not in cfg['direccion']:
+        raise LibroError('La aprobación la registra la Dirección.')
+    if nuevo == 'Firma del Administrador' and quien not in cfg['administrador']:
+        raise LibroError('La firma la registra el Administrador de Contrato.')
+    if c['sentido'] == 'saliente':
+        idx = orden.index(nuevo)
+        if c['decision_mayor'] and idx >= orden.index('Firma del Administrador') and 'Aprobación de la Dirección' not in pasados and nuevo != 'Aprobación de la Dirección':
+            raise LibroError('Es una decisión mayor: primero la aprobación de la Dirección.')
+        if idx >= orden.index('Enviada') and 'Firma del Administrador' not in pasados and nuevo != 'Firma del Administrador':
+            raise LibroError('Primero la firma del Administrador de Contrato.')
+        if nuevo == 'Acuse' and not (detalle.get('fecha') and detalle.get('medio')):
+            raise LibroError('El acuse necesita fecha y medio (y su evidencia).')
+    return _evento(conn, folio, 'estado', nuevo, detalle, por, solicitud_id)
+
+
+def agregar_nota(conn, folio, texto, por, solicitud_id=None):
+    if not conn.execute('SELECT 1 FROM comunicaciones WHERE folio=%s', (folio,)).fetchone():
+        raise LibroError('No existe el folio %s.' % folio)
+    return _evento(conn, folio, 'nota', None, {'texto': _texto(texto, 'nota', 2000)}, por, solicitud_id)
+
+
+def agregar_documento(conn, folio, nombre, sha256, por, ruta=None, dropbox_id=None, bytes_=None):
+    if not re.fullmatch(r'[0-9a-f]{64}', sha256 or ''):
+        raise LibroError('La huella del documento no es válida.')
+    conn.execute('''INSERT INTO com_documentos (folio, nombre, ruta, dropbox_id, sha256, bytes, por, registrado_en)
+                    VALUES (%s,%s,%s,%s,%s,%s,%s,%s) ON CONFLICT (folio, sha256) DO NOTHING''',
+                 (folio, _texto(nombre, 'nombre del documento', 200), ruta, dropbox_id, sha256, bytes_, por.lower(), ahora()))
+
+
+# --- Plazos: «Vencida» y alertas -------------------------------------------------------------------------------------
+
+def abiertos_con_plazo(conn):
+    filas = conn.execute('SELECT folio, asunto, limite, responsable FROM comunicaciones WHERE limite IS NOT NULL ORDER BY limite, folio').fetchall()
+    corregidos = {r['folio'] for r in conn.execute("SELECT folio FROM com_eventos WHERE clase='correccion'").fetchall()}
+    out = []
+    for f in filas:
+        actual, vencida = estado_actual(conn, f['folio'])
+        if actual != CERRADO and f['folio'] not in corregidos:
+            out.append({**f, 'estado': actual, 'vencida': vencida})
+    return out
+
+
+def marcar_vencidas(conn, hoy=None):
+    """Agrega «Vencida» a los folios abiertos cuyo plazo pasó. Devuelve los folios marcados."""
+    hoy = hoy or hoy_chile()
+    marcados = []
+    for f in abiertos_con_plazo(conn):
+        if f['limite'] < hoy and not f['vencida']:
+            _evento(conn, f['folio'], 'estado', VENCIDA, {'limite': f['limite'].isoformat()}, 'servicio', None)
+            marcados.append(f['folio'])
+    return marcados
+
+
+def alertas(conn, hoy=None, cfg=None):
+    """Envía las alertas internas que corresponden hoy (5 y 2 días hábiles, y al vencer), una vez por folio y límite."""
+    cfg = cfg or config()
+    hoy = hoy or hoy_chile()
+    enviadas = []
+    for f in abiertos_con_plazo(conn):
+        previas = [r['alerta'] for r in conn.execute('SELECT alerta FROM com_alertas WHERE folio=%s AND limite=%s', (f['folio'], f['limite'])).fetchall()]
+        for alerta in plazos.alertas_debidas(f['limite'], hoy, cfg['feriados'], previas):
+            texto = ('%s · %s\nFecha límite: %s · Estado: %s%s\n\nAviso interno del libro de comunicaciones. Lo formal lo envía el '
+                     'Administrador de Contrato desde su correo.' % (
+                         f['folio'], f['asunto'], f['limite'].strftime('%d-%m-%Y'), f['estado'],
+                         ' · Responsable: %s' % f['responsable'] if f['responsable'] else ''))
+            que = {'5_dias': 'VENCE EN 5 DIAS HABILES', '2_dias': 'VENCE EN 2 DIAS HABILES', 'vencida': 'VENCIDA'}[alerta]
+            resultado = None
+            if correo.proyecto() is not None:
+                try:
+                    resultado = correo.enviar(conn, 'INT', 'PLAZO %s %s' % (f['folio'], que), correo.destinatarios('plazos'), texto, 'plazo:' + f['folio'])
+                except Exception:
+                    conn.rollback()
+                    log.exception('No se pudo enviar la alerta de %s.', f['folio'])
+                    resultado = 'error'
+            conn.execute('INSERT INTO com_alertas (folio, alerta, limite, resultado) VALUES (%s,%s,%s,%s) ON CONFLICT DO NOTHING',
+                         (f['folio'], alerta, f['limite'], resultado))
+            conn.commit()
+            enviadas.append((f['folio'], alerta, resultado))
+    return enviadas
+
+
+# --- Auditoría -------------------------------------------------------------------------------------------------------
+
+def verificar(conn):
+    """Recalcula la huella de cada folio y la cadena de sus eventos. Devuelve la lista de problemas (vacía si todo cuadra)."""
+    problemas = []
+    for f in conn.execute('SELECT * FROM comunicaciones ORDER BY folio').fetchall():
+        datos = {k: f[k] for k in CAMPOS_FOLIO}
+        if huella(datos) != f['huella']:
+            problemas.append('%s: la huella del folio no coincide.' % f['folio'])
+        anterior = f['huella']
+        for e in conn.execute('SELECT * FROM com_eventos WHERE folio=%s ORDER BY id', (f['folio'],)).fetchall():
+            calc = huella({k: e[k] for k in ('folio', 'clase', 'estado', 'detalle', 'por', 'registrado_en', 'solicitud_id', 'huella_anterior')})
+            if e['huella_anterior'] != anterior:
+                problemas.append('%s: el evento %s no sigue al anterior.' % (f['folio'], e['id']))
+            if calc != e['huella']:
+                problemas.append('%s: la huella del evento %s no coincide.' % (f['folio'], e['id']))
+            anterior = e['huella']
+    numeros = {}
+    for r in conn.execute("SELECT serie, numero FROM comunicaciones WHERE numero IS NOT NULL").fetchall():
+        numeros.setdefault(r['serie'], []).append(r['numero'])
+    for serie, ns in numeros.items():
+        faltan = sorted(set(range(1, max(ns) + 1)) - set(ns))
+        if faltan:
+            problemas.append('Serie %s: faltan los números %s.' % (serie, ', '.join(map(str, faltan))))
+    return problemas
+
+
+# --- Cola de solicitudes ---------------------------------------------------------------------------------------------
+
+def clave_firma():
+    return (os.environ.get('PARTE_PANEL_TOKEN') or '').encode('utf-8')
+
+
+def firma(solicitud, clave=None):
+    cuerpo = {k: v for k, v in solicitud.items() if k != 'firma'}
+    return hmac.new(clave if clave is not None else clave_firma(), ('libro:' + canonico(cuerpo)).encode('utf-8'), hashlib.sha256).hexdigest()
+
+
+def validar_solicitud(s, clave=None):
+    """Motivo de rechazo, o None. La firma prueba que la escribió la Intranet en nombre de quien dice «por»."""
+    if not isinstance(s, dict) or s.get('version') != VERSION:
+        return 'Versión de solicitud no reconocida.'
+    k = clave if clave is not None else clave_firma()
+    if len(k) < 32:
+        return 'El servicio no tiene la clave para verificar solicitudes (PARTE_PANEL_TOKEN).'
+    if not isinstance(s.get('firma'), str) or not hmac.compare_digest(s['firma'], firma(s, k)):
+        return 'La firma de la solicitud no es válida.'
+    if s.get('accion') not in ('registrar', 'estado', 'nota'):
+        return 'Acción desconocida.'
+    if not isinstance(s.get('id'), str) or not re.fullmatch(r'[A-Za-z0-9-]{8,64}', s['id']):
+        return 'Falta el identificador de la solicitud.'
+    if not isinstance(s.get('por'), str) or '@' not in s['por']:
+        return 'Falta quién la hace.'
+    return None
+
+
+def aplicar(conn, s, cfg=None):
+    """Aplica una solicitud ya validada. Devuelve el resultado para la Intranet."""
+    if s['accion'] == 'registrar':
+        folio = registrar(conn, {**(s.get('datos') or {}), 'id': s['id']}, s['por'], 'intranet', cfg)
+        return {'estado': 'registrado', 'folio': folio}
+    if s['accion'] == 'estado':
+        e = cambiar_estado(conn, s.get('folio'), s.get('nuevo'), s['por'], s.get('detalle'), s['id'], cfg)
+        return {'estado': 'ya_recibido' if e is None else 'aplicado', 'folio': s.get('folio')}
+    agregar_nota(conn, s.get('folio'), s.get('texto'), s['por'], s['id'])
+    return {'estado': 'aplicado', 'folio': s.get('folio')}
+
+
+def ingestar(dbx, conn, cfg=None):
+    """Procesa la cola del libro. Cada solicitud queda en procesados/ o rechazados/ con su resultado al lado."""
+    cfg = cfg or config()
+    if not cfg['cola']:
+        return 0
+    try:
+        archivos = [e for e in dbx.listar(cfg['cola']) if e['.tag'] == 'file' and e['name'].lower().endswith('.json')]
+    except DropboxError as e:
+        if e.es('not_found'):
+            return 0
+        raise
+    n = 0
+    for e in sorted(archivos, key=lambda x: x['name']):
+        nombre, ruta = e['name'], e['path_display']
+        datos, _ = dbx.descargar(ruta)
+        try:
+            s = json.loads(datos.decode('utf-8'))
+            motivo = validar_solicitud(s)
+        except (ValueError, UnicodeDecodeError):
+            s, motivo = None, 'El archivo no es un JSON válido.'
+        if not motivo:
+            try:
+                resultado = aplicar(conn, s, cfg)
+                conn.commit()
+                n += 1
+            except LibroError as err:
+                conn.rollback()
+                motivo = str(err)
+        if motivo:
+            resultado = {'estado': 'rechazado', 'motivo': motivo}
+            log.warning('Libro: %s rechazada: %s', nombre, motivo)
+        destino = 'rechazados' if motivo else 'procesados'
+        resultado['procesado'] = ahora().isoformat()
+        dbx.subir('%s/%s/%s.resultado.json' % (cfg['cola'], destino, nombre[:-5]),
+                  json.dumps(resultado, ensure_ascii=False, indent=1).encode('utf-8'), 'overwrite', sobrescribir=True)
+        dbx.mover(ruta, '%s/%s/%s' % (cfg['cola'], destino, nombre))
+    return n
+
+
+def pasada(dbx, conn):
+    """Una vuelta del libro en el ciclo del servicio: cola, «Vencida» y alertas."""
+    cfg = config()
+    if not cfg['cola']:
+        return
+    ingestar(dbx, conn, cfg)
+    marcadas = marcar_vencidas(conn)
+    conn.commit()
+    if marcadas:
+        log.info('Libro: vencidas %s', ', '.join(marcadas))
+    alertas(conn, cfg=cfg)

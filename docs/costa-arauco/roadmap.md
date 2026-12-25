@@ -16,7 +16,7 @@ Las fechas objetivo son las del traspaso; las de las fases son internas de desar
 |---|---|---|---|
 | E0 · Varios proyectos | 08-01-2027 | ✅ en producción | 4/4 fases |
 | E1 · CAR base y terreno externo | Piloto semana del 11-01-2027 | 🔄 web en producción; falta servicio y prueba real | 5/7 fases |
-| E2 · Comunicaciones, plazos, hechos e instrucciones | 15-02-2027 | 🔄 en curso | 1/7 fases |
+| E2 · Comunicaciones, plazos, hechos e instrucciones | 15-02-2027 | 🔄 en curso | 2/7 fases |
 | E3 · Personal habilitado | 15-02-2027 | ⏳ | 0/4 fases |
 | E4 · Prevención e incidentes | 15-03-2027 | ⏳ | 0/4 fases |
 | E5 · Señalización y segregación | 15-03-2027 | ⏳ | 0/4 fases |
@@ -85,7 +85,7 @@ Base: ES-002 §3 y ES-001 §7. Es la entrega más grande; se divide así:
 | Fase | Contenido | Estado |
 |---|---|---|
 | E2.1 | **Motor de plazos:** fecha límite de cada tipo de plazo de `plazos.json` (días hábiles y corridos, «antes de», inmediato, fijado por el documento, mensual, estado de pago siguiente), feriados, semáforo y alertas a 5 y 2 días hábiles (criterio interno). Pruebas unitarias | ✅ 25-12-2026 |
-| E2.2 | **Libro en el servicio:** tablas `comunicaciones`, `com_documentos`, `com_eventos`, `plazos` y `feriados`; folios `CAR-CL-`, `CAR-INT-`, `CAR-EXT-` y `COAR-<n>` correlativos sin huecos; huella SHA-256 y hora del servidor; estados y «Vencida» automática; correcciones como folio nuevo que cita al anterior | ⏳ |
+| E2.2 | **Libro en el servicio:** tablas `comunicaciones`, `com_documentos`, `com_eventos`, `plazos` y `feriados`; folios `CAR-CL-`, `CAR-INT-`, `CAR-EXT-` y `COAR-<n>` correlativos sin huecos; huella SHA-256 y hora del servidor; estados y «Vencida» automática; correcciones como folio nuevo que cita al anterior | ✅ 25-12-2026 |
 | E2.3 | **Cola de correspondencia:** `_Colas/Correspondencia/` recibe `.eml` y `.msg` enviados y recibidos, que se registran con folio, huella y fecha de efecto (cl. 36.1). Feriados leídos de `CAR-01-RG-001` (hoja «Feriados») | ⛔ registro maestro en Operaciones |
 | E2.4 | **Intranet «Comunicaciones»** (solo `gestion`): libro, plazos con semáforo, búsqueda, ficha del folio y alta o cambio de estado, que viajan al servicio por la cola | ⏳ |
 | E2.5 | **Hechos e instrucciones:** pantalla en la app (`tecnico` registra sin ver el listado; `terreno_externo` no la ve), cola `_Colas/Hechos/`, tablas `hechos` y `hecho_envios`; correo INT al crearse; aviso a los 20 días de un hecho (la ampliación vence el día 30) y 2 días antes del vencimiento de una instrucción; un hecho abre su folio y su plazo | ⏳ |
@@ -93,9 +93,9 @@ Base: ES-002 §3 y ES-001 §7. Es la entrega más grande; se divide así:
 | E2.7 | **Panel y avisos:** plazos por vencer y vencidos (sin contenido), hechos abiertos frente al límite de 30 días, instrucciones por vencer; avisos solo a `gestion` y `personas` | ⏳ |
 
 **Criterios de aceptación (traspaso):**
-- [ ] Folios correlativos sin huecos (E2.2).
-- [ ] Huella SHA-256 y hora del servidor en cada folio y documento (E2.2, E2.3).
-- [ ] Sin borrado: una corrección es un folio nuevo que cita al anterior (E2.2).
+- [x] Folios correlativos sin huecos (E2.2): numeración en la misma transacción que el folio; probado que una solicitud fallida no deja hueco.
+- [ ] Huella SHA-256 y hora del servidor en cada folio y documento (E2.2 ✅ folios y eventos, con cadena verificable; E2.3 documentos).
+- [x] Sin borrado: una corrección es un folio nuevo que cita al anterior (E2.2): la base rechaza UPDATE, DELETE y TRUNCATE en el libro.
 - [ ] Fechas límite calculadas con `plazos.json` y la tabla de feriados (E2.1, E2.3).
 - [ ] Alertas a 5 y a 2 días, y estado «Vencida» automático (E2.1, E2.2, E2.7).
 - [ ] Expediente por tema exportable (E2.6).
@@ -178,6 +178,7 @@ Una línea por avance, la más reciente arriba. Incluye lo hecho, lo probado y l
 
 | Fecha | Fase | Avance |
 |---|---|---|
+| 25-12-2026 | E2.2 | Libro de comunicaciones en el servicio (`parte/comunicaciones.py`, tablas en `schema.sql`): folios `CAR-CL/INT/EXT-0001` y `COAR-<n>` correlativos sin huecos; la base rechaza modificar, borrar o vaciar el libro; hora del servidor y huella SHA-256 encadenada en cada folio y evento, con `parte libro-verificar`; estados de ES-002 §3.2 que solo avanzan, aprobación de la Dirección en decisiones mayores y firma del Administrador registradas solo por ellos, acuse con fecha y medio; «Vencida» automática; correcciones como folio nuevo; plazos con el motor de E2.1; alertas INT a 5 y 2 días hábiles, una vez, solo a `destinatarios.plazos`; cola de solicitudes firmadas con HMAC (el token del panel del proyecto). 15 pruebas contra PostgreSQL real, 43 en total en verde |
 | 25-12-2026 | E2.1 | Decisión de la Dirección: la fecha límite sigue siempre al contrato y al DS (días corridos o hábiles según cada cláusula); el semáforo y las alertas internas a 5 y 2 días cuentan **días hábiles**. Ajustado y probado (18 pruebas del motor en verde) |
 | 25-12-2026 | E2.1 | Motor de plazos terminado (`tools/parte-diario/parte/plazos.py`): los 24 plazos del contrato, días hábiles y corridos, «antes de», inmediato con hora, fijado por el documento, mensual y estado de pago siguiente; reglas internas (aviso en 24 o 48 horas, antecedentes en 15 días, alerta 2 días antes); semáforo y alertas a 5 y 2 días, una sola vez. 17 pruebas nuevas en verde (27 con las de correo). Feriados por ahora en `proyecto.json` («feriados»); avisa si la fecha cae en un año sin feriados cargados. |
 | 25-12-2026 | — | Roadmap por fases y bitácora creados |
