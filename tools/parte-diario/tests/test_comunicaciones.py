@@ -209,6 +209,29 @@ class Plazos(Base):
         self.assertIn('[INT][PLAZO %s VENCE EN 5 DIAS HABILES]' % f, correos[0]['asunto'])
 
 
+    def test_cambio_de_feriados_recalcula_con_un_evento_sin_tocar_el_folio(self):
+        from parte import plazos
+        f = self.reg(plazo={'id': 'POLIZAS', 'gatillo': '2027-05-17T10:00:00-04:00'})   # 5 días hábiles; el 21 es feriado
+        self.assertEqual(self.conn.execute('SELECT limite FROM comunicaciones WHERE folio=%s', (f,)).fetchone()['limite'],
+                         datetime.date(2027, 5, 25))
+        cfg = self.L.config()
+        self.assertEqual([c for c in self.L.recalcular_plazos(self.conn, cfg) if c[0] == f], [])   # misma tabla: nada
+        # Llega un extracto nuevo del registro maestro con un feriado más (el lunes 24).
+        cfg['feriados'] = plazos.Feriados(['2027-05-21', '2027-05-24'])
+        cambios = [c for c in self.L.recalcular_plazos(self.conn, cfg) if c[0] == f]
+        self.conn.commit()
+        self.assertEqual(cambios, [(f, datetime.date(2027, 5, 25), datetime.date(2027, 5, 26))])
+        self.assertEqual([c for c in self.L.recalcular_plazos(self.conn, cfg) if c[0] == f], [])   # una sola vez
+        # El folio guarda la fecha original; vale la del último evento «plazo».
+        self.assertEqual(self.conn.execute('SELECT limite FROM comunicaciones WHERE folio=%s', (f,)).fetchone()['limite'],
+                         datetime.date(2027, 5, 25))
+        self.assertEqual(next(x for x in self.L.abiertos_con_plazo(self.conn) if x['folio'] == f)['limite'], datetime.date(2027, 5, 26))
+        self.assertEqual(self.L.marcar_vencidas(self.conn, datetime.date(2027, 5, 26)), [])
+        ev = self.conn.execute("SELECT detalle FROM com_eventos WHERE folio=%s AND clase='plazo'", (f,)).fetchone()['detalle']
+        self.assertEqual((ev['limite_anterior'], ev['limite']), ('2027-05-25', '2027-05-26'))
+        self.assertEqual(self.L.verificar(self.conn), [])
+
+
 class Cola(Base):
     def solicitud(self, **s):
         base = {'version': 1, 'id': uuid.uuid4().hex[:16], 'por': JP, 'accion': 'registrar',

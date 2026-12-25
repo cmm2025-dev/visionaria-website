@@ -13,8 +13,9 @@ lo usan el libro de comunicaciones, los hechos e instrucciones y el panel.
 - Si la fecha límite cae en un año sin feriados cargados (hoy, 2028), el resultado lo dice: el plazo en días hábiles
   puede estar adelantado.
 
-Feriados: lista de fechas «AAAA-MM-DD» en proyecto.json («feriados»). En E2.3 se leen del registro maestro
-CAR-01-RG-001 (hoja «Feriados»).
+Feriados: los del último extracto bueno del registro maestro CAR-01-RG-001 (hoja «Feriados», que publica el equipo
+en Entrada; ver entrada.py) o, mientras no haya uno, la lista «feriados» de proyecto.json. La tabla cubre los años que
+trae, desde el mes de su primer feriado.
 """
 import calendar
 import datetime
@@ -43,6 +44,8 @@ class Feriados:
         for f in fechas:
             self.dias.add(f if isinstance(f, datetime.date) else datetime.date.fromisoformat(str(f)))
         self.anios = {d.year for d in self.dias}
+        # La tabla rige desde el mes de su primer feriado (el extracto del registro maestro parte en dic-2026).
+        self.desde = min(self.dias).replace(day=1) if self.dias else None
 
     @classmethod
     def del_proyecto(cls, proyecto):
@@ -52,7 +55,11 @@ class Feriados:
         return d.weekday() < 5 and d not in self.dias
 
     def cubre(self, d):
-        return d.year in self.anios
+        return d.year in self.anios and d >= self.desde
+
+    def huella(self):
+        import hashlib
+        return hashlib.sha256(','.join(sorted(x.isoformat() for x in self.dias)).encode()).hexdigest()[:16]
 
 
 def sumar_habiles(desde, n, feriados):

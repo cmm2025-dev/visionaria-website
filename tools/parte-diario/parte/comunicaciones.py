@@ -299,15 +299,55 @@ def agregar_documento(conn, folio, nombre, sha256, por, ruta=None, dropbox_id=No
 
 # --- Plazos: «Vencida» y alertas -------------------------------------------------------------------------------------
 
+def limite_vigente(conn, folio, limite, limite_hora=None):
+    """(límite, límite con hora) que vale hoy: el del último evento «plazo» del folio, o el que se registró con él."""
+    r = conn.execute("SELECT detalle FROM com_eventos WHERE folio=%s AND clase='plazo' ORDER BY id DESC LIMIT 1", (folio,)).fetchone()
+    if not r:
+        return limite, limite_hora
+    d = r['detalle']
+    return (datetime.date.fromisoformat(d['limite']) if d.get('limite') else None,
+            datetime.datetime.fromisoformat(d['limite_hora']) if d.get('limite_hora') else None)
+
+
 def abiertos_con_plazo(conn):
-    filas = conn.execute('SELECT folio, asunto, limite, responsable FROM comunicaciones WHERE limite IS NOT NULL ORDER BY limite, folio').fetchall()
+    filas = conn.execute('SELECT folio, asunto, limite, limite_hora, plazo, responsable FROM comunicaciones '
+                         'WHERE limite IS NOT NULL ORDER BY folio').fetchall()
     corregidos = {r['folio'] for r in conn.execute("SELECT folio FROM com_eventos WHERE clase='correccion'").fetchall()}
     out = []
     for f in filas:
         actual, vencida = estado_actual(conn, f['folio'])
         if actual != CERRADO and f['folio'] not in corregidos:
-            out.append({**f, 'estado': actual, 'vencida': vencida})
-    return out
+            limite, limite_hora = limite_vigente(conn, f['folio'], f['limite'], f['limite_hora'])
+            out.append({**f, 'limite': limite, 'limite_hora': limite_hora, 'estado': actual, 'vencida': vencida})
+    return sorted(out, key=lambda x: (x['limite'], x['folio']))
+
+
+def recalcular_plazos(conn, cfg=None):
+    """Vuelve a calcular con la tabla de feriados vigente los plazos del contrato de los folios abiertos y no vencidos.
+    Si la fecha cambia (llegó un extracto nuevo del registro maestro, se agregó un feriado), agrega un evento «plazo»
+    con la fecha anterior y la nueva: el folio no se modifica. Devuelve [(folio, anterior, nuevo)]. No hace commit."""
+    cfg = cfg or config()
+    feriados = cfg['feriados']
+    definiciones = plazos.contrato()
+    cambios = []
+    for f in abiertos_con_plazo(conn):
+        p = f['plazo'] or {}
+        if f['vencida'] or not p.get('id') or p['id'] not in definiciones:
+            continue
+        try:
+            r = plazos.calcular(definiciones[p['id']], _fecha_hora(p.get('gatillo'), 'gatillo') or f['limite'],
+                                feriados, evento=p.get('evento'), fijada=p.get('fijada'))
+        except (plazos.PlazoError, LibroError, ValueError):
+            log.exception('No se pudo recalcular el plazo de %s.', f['folio'])
+            continue
+        if r['limite'] == f['limite'] and r['limite_hora'] == f['limite_hora']:
+            continue
+        _evento(conn, f['folio'], 'plazo', None, {
+            'limite_anterior': f['limite'].isoformat(), 'limite': r['limite'].isoformat() if r['limite'] else None,
+            'limite_hora': r['limite_hora'].isoformat() if r['limite_hora'] else None, 'notas': r['notas'],
+            'motivo': 'Recalculado con la tabla de feriados vigente.', 'feriados': feriados.huella()}, 'servicio', None)
+        cambios.append((f['folio'], f['limite'], r['limite']))
+    return cambios
 
 
 def marcar_vencidas(conn, hoy=None):
@@ -462,6 +502,8 @@ def pasada(dbx, conn):
     if not cfg['cola']:
         return
     ingestar(dbx, conn, cfg)
+    for folio, antes, ahora_ in recalcular_plazos(conn, cfg):
+        log.info('Libro: el plazo de %s pasa del %s al %s (tabla de feriados vigente).', folio, antes, ahora_)
     marcadas = marcar_vencidas(conn)
     conn.commit()
     if marcadas:

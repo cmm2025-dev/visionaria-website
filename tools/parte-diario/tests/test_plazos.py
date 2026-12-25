@@ -124,6 +124,33 @@ class Feriados2028(unittest.TestCase):
         self.assertFalse(plazos.calcular(C['CTAIMA'], D(2028, 3, 1), self.F)['notas'])
 
 
+class FeriadosDelExtracto(unittest.TestCase):
+    """La hoja «Feriados» del extracto real del registro maestro (25-12-2026): dic-2026 a 2028."""
+    def setUp(self):
+        sys.path.insert(0, os.path.dirname(__file__))
+        from test_entrada import FERIADOS as EXTRACTO
+        import json
+        self.F = plazos.Feriados(EXTRACTO)
+        with open(os.path.join(os.path.dirname(__file__), '..', 'ejemplos', 'costa-arauco', 'proyecto.json'), encoding='utf-8') as fh:
+            self.P = plazos.Feriados.del_proyecto(json.load(fh))
+
+    def test_coincide_con_la_configuracion(self):
+        self.assertEqual(self.F.dias, self.P.dias)
+        self.assertEqual(len(self.F.dias), 35)
+
+    def test_cubre_desde_diciembre_de_2026(self):
+        self.assertTrue(self.F.cubre(D(2026, 12, 1)))
+        self.assertFalse(self.F.cubre(D(2026, 11, 30)))           # antes de la tabla: avisa
+        self.assertFalse(self.F.cubre(D(2029, 1, 2)))
+
+    def test_ctaima_desde_la_firma_sin_aviso(self):
+        # Firma el lunes 28-12-2026: 3 días hábiles → jueves 31-12-2026 (el 25 ya pasó y el 01-01 cae después).
+        r = plazos.calcular(C['CTAIMA'], D(2026, 12, 28), self.F)
+        self.assertEqual((r['limite'], r['notas']), (D(2026, 12, 31), []))
+        # Firma el miércoles 23-12-2026: el viernes 25 es Navidad → lunes 28.
+        self.assertEqual(plazos.calcular(C['CTAIMA'], D(2026, 12, 23), self.F)['limite'], D(2026, 12, 29))
+
+
 class Feriados2027(Feriados2028):
     """Los feriados de 2027 del ejemplo de Costa Arauco (contrastados con los calendarios publicados)."""
     def test_estan_los_16_y_12_descuentan(self):

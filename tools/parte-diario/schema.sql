@@ -211,7 +211,7 @@ CREATE INDEX IF NOT EXISTS comunicaciones_limite ON comunicaciones (limite);
 CREATE TABLE IF NOT EXISTS com_eventos (
   id              bigserial PRIMARY KEY,
   folio           text NOT NULL REFERENCES comunicaciones (folio),
-  clase           text NOT NULL CHECK (clase IN ('estado', 'nota', 'correccion')),
+  clase           text NOT NULL CHECK (clase IN ('estado', 'nota', 'correccion', 'plazo')),
   estado          text,                        -- el estado al que pasa (clase «estado»)
   detalle         jsonb NOT NULL DEFAULT '{}', -- acuse: {fecha, medio, evidencia}; respuesta: {folio}; …
   por             text NOT NULL,
@@ -221,6 +221,9 @@ CREATE TABLE IF NOT EXISTS com_eventos (
   huella          text NOT NULL
 );
 CREATE INDEX IF NOT EXISTS com_eventos_folio ON com_eventos (folio, id);
+-- «plazo»: la fecha límite se recalculó (p. ej. cambió la tabla de feriados); el folio no se toca, vale el último evento.
+ALTER TABLE com_eventos DROP CONSTRAINT IF EXISTS com_eventos_clase_check;
+ALTER TABLE com_eventos ADD CONSTRAINT com_eventos_clase_check CHECK (clase IN ('estado', 'nota', 'correccion', 'plazo'));
 CREATE TABLE IF NOT EXISTS com_documentos (
   id              bigserial PRIMARY KEY,
   folio           text NOT NULL REFERENCES comunicaciones (folio),

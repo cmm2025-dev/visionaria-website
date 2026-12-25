@@ -77,11 +77,15 @@ def extracto_xlsx(puntos=PUNTOS, feriados=FERIADOS):
 
 def listas_xlsx(hecho=None, ejecuto=None):
     hecho = hecho or [
-        ['Punto de cámara', 'Ruta 160', 'E00', 'Condición inicial', '4 orientaciones · empalme o luminaria existente · calzada y berma · daños preexistentes', 1],
-        ['Punto de cámara', 'Ruta 160', 'E04', 'Malla de puesta a tierra', 'Malla antes de tapar · instrumento con la lectura', 5],
-        ['CPD principal', 'CPD y centros de monitoreo', 'E00', 'Condición inicial y acta de disponibilidad', 'Condición inicial', 1],
+        # Filas del archivo de listas real del 25-12-2026.
+        ['Punto de cámara', 'Ruta 160', 'E00', 'Condición inicial', '4 orientaciones, empalme o luminaria existente, calzada y berma, daños preexistentes', 1],
+        ['Punto de cámara', 'Ruta 160', 'E04', 'Malla de puesta a tierra', 'Malla antes de tapar; instrumento con la lectura (menos de 5 ohm)', 5],
+        ['CPD principal', 'CPD y centros de monitoreo', 'E00', 'Condición inicial', 'Condición inicial y acta de disponibilidad del recinto', 1],
+        ['Acceso web', 'CPD y centros de monitoreo', 'E01', 'Habilitación del acceso web', 'Captura de la habilitación (sin contraseñas)', 1],
+        ['Acceso web', 'CPD y centros de monitoreo', 'E02', 'Prueba de acceso y acta', 'Captura o video de la plataforma vista desde el recinto; acta firmada', 2],
     ]
-    ejecuto = ejecuto or [['Visionaria', 'No'], ['Dictek', 'No'], ['Otro (con nombre)', 'Sí']]
+    ejecuto = ejecuto or [['Visionaria', 'No'], ['Dictek', 'No'], ['Santander Import', 'No'], ['Distribuidora eléctrica', 'No'],
+                          ['COAR', 'No'], ['Otro', 'Sí']]
     return xlsx({'Hecho': [['Tipo de ubicación', 'Frente', 'Etapa', 'Nombre', 'Protocolo (tomas guiadas mínimas)', 'Orden']] + hecho,
                  'Ejecutó': [['Valor', 'Requiere nombre']] + ejecuto,
                  'Archivo': [['Valor'], ['Foto'], ['Video'], ['Medición OTDR']],
@@ -146,8 +150,9 @@ class Listas(unittest.TestCase):
     def test_hecho_ejecuto_archivo(self):
         r = entrada.listas(listas_xlsx(), FRENTES, self.TIPOS)
         self.assertEqual([(h['tipo'], h['zona'], h['etapa']) for h in r['hecho']],
-                         [('CPD principal', 'CPD', 'E00'), ('Punto de cámara', 'R160', 'E00'), ('Punto de cámara', 'R160', 'E04')])
-        self.assertEqual(r['ejecuto'][-1], {'valor': 'Otro (con nombre)', 'requiere_nombre': True})
+                         [('Acceso web', 'CPD', 'E01'), ('Acceso web', 'CPD', 'E02'), ('CPD principal', 'CPD', 'E00'),
+                      ('Punto de cámara', 'R160', 'E00'), ('Punto de cámara', 'R160', 'E04')])
+        self.assertEqual(r['ejecuto'][-1], {'valor': 'Otro', 'requiere_nombre': True})
         self.assertEqual(r['archivo'], ['Foto', 'Video', 'Medición OTDR'])
 
     def test_el_tipo_debe_existir_en_puntos(self):
@@ -220,7 +225,7 @@ class Publicar(unittest.TestCase):
         r = entrada.publicar(dbx, cfg=self.CFG)                 # nunca hubo catálogo: no se publican
         self.assertEqual(r['publicado'], [])
         self.assertTrue(any('catálogo' in a for a in r['avisos']), r['avisos'])
-        subidos['/CAR/Nucleo/Estado/catalogo.json'] = json.dumps({'puntos': [{'tipo': 'Punto de cámara'}, {'tipo': 'CPD principal'}]}).encode()
+        subidos['/CAR/Nucleo/Estado/catalogo.json'] = json.dumps({'puntos': [{'tipo': 'Punto de cámara'}, {'tipo': 'CPD principal'}, {'tipo': 'Acceso web'}]}).encode()
         r = entrada.publicar(dbx, cfg=self.CFG)                 # con el último catálogo bueno, sí
         self.assertEqual(r['publicado'], ['listas.json'])
 
