@@ -19,7 +19,8 @@ export async function GET(req: NextRequest, { params }: { params: Promise<{ slug
   const { slug } = await params;
   const a = admin(req, slug);
   if ('error' in a) return a.error;
-  return NextResponse.json({ personas: await getPersonas(slug), roles: ROL_PERSONA_LABEL, comunas: a.project.comunas },
+  const roles = Object.fromEntries(a.project.rolesPersonas.map(r => [r, ROL_PERSONA_LABEL[r]]));
+  return NextResponse.json({ proyecto: a.project.name, personas: await getPersonas(slug), roles, comunas: a.project.comunas },
     { headers: { 'Cache-Control': 'private, no-store' } });
 }
 
@@ -36,7 +37,7 @@ export async function PUT(req: NextRequest, { params }: { params: Promise<{ slug
   } catch {
     return NextResponse.json({ error: 'El contenido no es válido.' }, { status: 400 });
   }
-  const r = validarPersonas((body as { personas?: unknown })?.personas, a.project.comunas);
+  const r = validarPersonas((body as { personas?: unknown })?.personas, a.project.comunas, a.project.rolesPersonas);
   if ('error' in r) return NextResponse.json({ error: r.error }, { status: 400 });
   await savePersonas(slug, r.personas);
   console.info(`personas ${slug}: ${r.personas.length} guardadas por ${a.email}`);

@@ -9,8 +9,8 @@ repositorio al 25-12-2026 (`main` en `9706041`) y fija lo que desarrollo necesit
 
 | # | Entrega | Fecha pedida | Estado o esfuerzo estimado | Bloqueos |
 |---|---|---|---|---|
-| E0 | Arquitectura con varios proyectos | 08-01-2027 | **Hecha y en producción** (25-12-2026). Falta dejar las pruebas de aislamiento como script repetible: 1 día | — |
-| E1 | CAR base y rol `terreno_externo` | Piloto semana del 11-01-2027 | 6 a 8 días | **Decisión 3.1** (cómo sube un externo). Raíz y carpetas de Dropbox, estructura de las planillas, usuarios (pendientes 2 y 3 del traspaso) |
+| E0 | Arquitectura con varios proyectos | 08-01-2027 | **Hecha y en producción** (25-12-2026). Script de pruebas de aislamiento listo (§4.4) | — |
+| E1 | CAR base y rol `terreno_externo` | Piloto semana del 11-01-2027 | **Parte web lista** (25-12-2026, §4.4). Falta la instancia del servicio y su prueba con las planillas | Raíz y carpetas de Dropbox, estructura de las planillas, usuarios (pendientes 2 y 3 del traspaso) |
 | E2 | Comunicaciones, plazos, hechos e instrucciones | 15-02-2027 | 8 a 10 días | Feriados 2028, modelos de carta |
 | E3 | Personal habilitado | 15-02-2027 | 4 a 5 días | Primera lista publicada por Prevención |
 | E4 | Prevención e incidentes | 15-03-2027 | 4 a 5 días | Formato del informe PP09-F01 |
@@ -43,7 +43,7 @@ En E1 se agrega una verificación al arrancar: rechaza cualquier ruta configurad
 
 ## 3. Decisiones que hacen falta
 
-### 3.1 Cómo sube sus archivos un `terreno_externo` (bloquea E1)
+### 3.1 Cómo sube sus archivos un `terreno_externo` · resuelto el 25-12-2026: enlaces por archivo
 
 La decisión del 25-12-2026 da al externo «un token de Dropbox de corta duración» con **escritura solo en las colas y
 carpetas de fotos de sus zonas**. Dropbox no permite eso: un token de acceso, aunque dure 4 horas, tiene el mismo
@@ -129,6 +129,57 @@ Los usuarios iniciales (`usuarios_iniciales.csv`) se cargan como variables de Ve
 Desarrollo no sube ese archivo.
 
 ---
+
+### 4.4 Estado al 25-12-2026
+
+**Hecho en el código (rama `claude/repo-access-check-tlm2nq`):**
+
+- `costa-arauco` en `PROJECTS`: frentes R160, LPR y CPD, módulos por rol, el Director como «quien ve todo», token de
+  panel propio y la Sala como ruta prohibida.
+- Catálogo de 34 ubicaciones en `src/evidencias-assets/proyectos/costa-arauco/catalogue.json`. Quedan fuera de la app
+  `FO-TRO` (fibra, E7), `BOD-STK` e `ING` (decisión 3.2).
+- Parte diario por etapa: las etapas dependen del tipo de ubicación (punto de captura E00 a E12, plaza de peaje E00 a
+  E04, recinto E00 a E04), cada etapa muestra sus tomas guiadas y recuerda los documentos que se entregan aparte, sin
+  novedades ni «GENERAL». Fotos `CAR-<ubicación>-<etapa>-<AAAAMMDD>-<hhmmss>-<n>.jpg` en
+  `<raíz>/<frente>/Fotos/[_PILOTO_CAPTURA/]<ubicación>/<etapa>/`, con rutas de 200 caracteres o menos. Si ejecutó
+  «Otro (con nombre)», la observación es obligatoria.
+- Rol `terreno_externo` en «Personas del proyecto» (exige fecha de término). El externo ve solo sus frentes y el parte
+  diario; envía por **enlaces de un solo archivo**, y el servidor revisa que cada ruta sea de su zona, de una ubicación
+  de esa zona y de una etapa de esa ubicación, dentro o fuera del piloto según corresponda. Nunca recibe el token de
+  Dropbox ni el avance del equipo.
+- Regla 12: una cuenta registrada como externa es externa aunque sea `@visionaria.cl` (no ve enlaces internos, no
+  recibe roles de las listas de personal) y, vencida, no puede iniciar sesión.
+- La Sala: la app rechaza raíces y colas que apunten ahí, y el servicio rechaza toda operación sobre ella
+  (`PARTE_RUTAS_PROHIBIDAS`).
+- Servicio: ejemplos de `comunas.json`, `proyecto.json` y `.env` de CAR en `tools/parte-diario/ejemplos/costa-arauco/`
+  y cómo levantar la segunda instancia (`LEEME.md`).
+- **Pruebas:** `node tools/pruebas-aislamiento/probar.mjs` (después de `npm run build`) corre 71 pruebas: accesos, tokens,
+  enlaces de subida, panel, login, regla 12 y, en un navegador, un teléfono con los dos proyectos (guardado de un
+  registro en cada uno, nombres y carpetas, sin señal). Todas en verde. La página, las comunas, las actividades y los
+  ejecutores de DPR son idénticos a los de antes de separar los proyectos.
+
+**Variables de Vercel de CAR** (las crea quien administra Vercel):
+
+| Variable | Valor |
+|---|---|
+| `PROYECTO_CAR_GESTION` | Director, Administrador de Contrato y Jefe de Proyecto |
+| `PROYECTO_CAR_TERRENO` | Terreno interno (hoy, el Jefe de Proyecto) |
+| `PROYECTO_CAR_DROPBOX_ROOT` | `/Proyectos/2026-CAR_OPERACIONES` (confirmar) |
+| `PROYECTO_CAR_COLA_PARTE` | `/Proyectos/2026-CAR_OPERACIONES/_Colas/Parte diario` |
+| `PROYECTO_CAR_PILOTO` | `1` durante el piloto |
+| `PROYECTO_CAR_PANEL_TOKEN` | 32 caracteres o más, distinto del de DPR (el mismo en el `.env` del servicio de CAR) |
+
+Los dos supervisores se cargan desde la página «Personas del proyecto» de CAR (la ven el Director y el Administrador),
+con empresa, frente y fecha de término del subcontrato.
+
+**Falta para cerrar E1:**
+
+- Instalar la segunda instancia del servicio en el servidor de oficina y revisar las planillas `CAR-04-PL-00x`.
+- Confirmar los nombres de las carpetas de frente (hoy: «Ruta 160», «Peajes LPR», «CPD y centros de monitoreo» en
+  `carpetasZona`) y la raíz.
+- Probar con Dropbox real la subida por enlace desde un teléfono: el envío directo del navegador al enlace de Dropbox
+  no se puede probar sin credenciales.
+- El rol `calidad` del Jefe de Proyecto queda para E7 (revisión de línea base y fibra).
 
 ## 5. E2 a E7
 

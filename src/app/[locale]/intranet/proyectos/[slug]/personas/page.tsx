@@ -29,6 +29,7 @@ export default function PersonasPage({ params }: { params: Promise<{ locale: str
   const [personas, setPersonas] = useState<Persona[]>([]);
   const [roles, setRoles] = useState<Record<string, string>>({});
   const [comunas, setComunas] = useState<string[]>([]);
+  const [proyecto, setProyecto] = useState('');
   const [status, setStatus] = useState<'loading' | 'unauthenticated' | 'forbidden' | 'error' | 'ready'>('loading');
   const [guardado, setGuardado] = useState<{ estado: 'idle' | 'saving' | 'saved' | 'error'; mensaje?: string }>({ estado: 'idle' });
 
@@ -44,6 +45,7 @@ export default function PersonasPage({ params }: { params: Promise<{ locale: str
         setPersonas(data.personas);
         setRoles(data.roles);
         setComunas(data.comunas);
+        setProyecto(data.proyecto ?? '');
         setStatus('ready');
       })
       .catch(() => !cancelled && setStatus('error'));
@@ -78,12 +80,13 @@ export default function PersonasPage({ params }: { params: Promise<{ locale: str
           <Link href={`/${locale}/intranet/proyectos/${slug}`} className="inline-flex items-center gap-1.5 text-sm text-slate-400 hover:text-white transition-colors mb-4">
             <ArrowLeft size={14} /> Volver al proyecto
           </Link>
-          <p className="text-xs font-bold tracking-[0.3em] uppercase mb-2" style={{ color: '#F09422' }}>DPR Antofagasta</p>
+          <p className="text-xs font-bold tracking-[0.3em] uppercase mb-2" style={{ color: '#F09422' }}>{proyecto}</p>
           <h1 className="text-3xl font-extrabold">Personas del proyecto</h1>
           <p className="mt-3 text-slate-300 max-w-2xl">
-            Cuentas de quienes trabajan en el proyecto fuera de las listas del personal: el contratista de fibra, el inspector y la oficina.
+            Cuentas de quienes trabajan en el proyecto fuera de las listas del personal, con su rol en el proyecto.
             Una persona externa entra a la Intranet solo mientras está activa y dentro de su fecha de término, y solo ve su área.
-            Datos mínimos: nombre, cargo, correo, empresa, rol y comuna.
+            Una cuenta con rol externo es externa aunque su correo sea de Visionaria.
+            Datos mínimos: nombre, cargo, correo, empresa, rol y zona o comuna.
           </p>
         </div>
       </div>
@@ -127,7 +130,7 @@ export default function PersonasPage({ params }: { params: Promise<{ locale: str
                   ))}
                 </fieldset>
                 <div className="flex flex-col gap-3">
-                  <fieldset className="text-xs text-slate-400 flex flex-wrap gap-x-4 gap-y-1.5"><legend className="mb-1 w-full">Comunas</legend>
+                  <fieldset className="text-xs text-slate-400 flex flex-wrap gap-x-4 gap-y-1.5"><legend className="mb-1 w-full">Zonas o comunas</legend>
                     {comunas.map(c => (
                       <label key={c} className="flex items-center gap-2 text-sm" style={{ color: 'var(--foreground)' }}>
                         <input type="checkbox" checked={p.comunas.includes(c)} onChange={() => cambiar(i, { comunas: alternar(p.comunas, c) })} /> {c}

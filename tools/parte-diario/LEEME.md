@@ -124,3 +124,22 @@ docker compose exec db psql -U parte -d parte -c "select en_chile, estado, asunt
 
 Con PostgreSQL y LibreOffice locales, `PARTE_DB` apuntando a una base de prueba y un Dropbox simulado se puede
 recorrer todo el flujo; así se probó esta versión sobre una copia de la planilla de Tocopilla.
+
+## Segunda instancia: Costa Arauco
+
+Cada proyecto tiene su propia instancia del servicio, con su base, su volumen y su configuración. Costa Arauco va en
+otra carpeta y con otro nombre de proyecto de Docker Compose, así no comparte nada con DPR:
+
+```bash
+git clone -b main https://github.com/cmm2025-dev/visionaria-website.git /opt/costa-arauco
+cd /opt/costa-arauco/tools/parte-diario
+cp ejemplos/costa-arauco/env.ejemplo .env && chmod 600 .env        # completar
+cp ejemplos/costa-arauco/comunas.json comunas.json                 # planillas CAR-04-PL-00x cuando estén verificadas
+cp ejemplos/costa-arauco/proyecto.json proyecto.json
+docker compose -p car-parte up -d --build
+docker compose -p car-parte logs -f parte
+```
+
+Todos los comandos llevan `-p car-parte` (por ejemplo `docker compose -p car-parte exec parte python3 -m parte estado
+--comuna CPD`). `PARTE_RUTAS_PROHIBIDAS` hace que cualquier operación sobre la Sala falle antes de llegar a Dropbox.
+Las zonas son `R160`, `LPR` y `CPD`; mientras dure el piloto, las colas son las de `_Colas/Parte diario/_PILOTO/<Zona>`.

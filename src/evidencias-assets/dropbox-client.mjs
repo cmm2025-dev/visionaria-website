@@ -38,5 +38,24 @@ export async function contentHash(blob){
   const chunks=[];for(let start=0;start<blob.size;start+=4194304)chunks.push(new Uint8Array(await crypto.subtle.digest('SHA-256',await blob.slice(start,start+4194304).arrayBuffer())));
   const concat=new Uint8Array(chunks.length*32);chunks.forEach((c,i)=>concat.set(c,i*32));return Array.from(new Uint8Array(await crypto.subtle.digest('SHA-256',concat))).map(b=>b.toString(16).padStart(2,'0')).join('');
 }
+// External accounts (a subcontractor's field supervisor) never get a token: the server checks each path against their
+// zones and gives a Dropbox link valid for that one file. «ya»: the file is there with this content; «conflicto»: another
+// file has that name.
+let modo='token';
+export function configurarSubida(m){modo=m==='enlace'?'enlace':'token';}
+export const porEnlace=()=>modo==='enlace';
+async function pedirSubida(ruta,hash){
+  const r=await fetch(rutaApi('subida'),{method:'POST',headers:{'content-type':'application/json'},body:JSON.stringify({ruta,hash}),signal:AbortSignal.timeout(30000)});
+  const d=await r.json().catch(()=>({}));
+  if(!r.ok){if(r.status===401)throw new Error('Tu sesión expiró. Vuelve a iniciar sesión en la Intranet.');throw new Error(d.error??'No se pudo preparar el envío.');}
+  return d;
+}
+export async function subirPorEnlace(ruta,blob,hash){
+  let d=await pedirSubida(ruta,hash);if(d.estado!=='enlace')return d;
+  const r=await fetch(d.url,{method:'POST',headers:{'Content-Type':'application/octet-stream'},body:blob,signal:AbortSignal.timeout(90000)});
+  if(!r.ok&&r.status!==409)throw new DropboxError(`Dropbox respondió ${r.status} al recibir el archivo.`,r.status,{});
+  d=await pedirSubida(ruta,hash);if(d.estado==='enlace')throw new Error('Dropbox no confirmó la recepción. Reintenta.');
+  return d;
+}
 export async function upload(photo){return api('files/upload',null,{binary:photo.blob,args:{path:photo.folder+'/'+photo.name,mode:'add',autorename:false,strict_conflict:true,content_hash:photo.contentHash}});}
 export async function metadata(path){return api('files/get_metadata',{path});}

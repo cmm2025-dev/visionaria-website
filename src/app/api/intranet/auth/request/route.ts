@@ -2,10 +2,15 @@ import { NextRequest, NextResponse } from 'next/server';
 import { Resend } from 'resend';
 import { encodeIntranetMagicLink, isStaffEmail, safeIntranetNext } from '@/lib/session';
 import { PROJECTS } from '@/lib/projects';
-import { personaVigente } from '@/lib/personas';
+import { personaVigente, registroExterno } from '@/lib/personas';
 
-/** Staff by domain, or an outside person a project lists in «Personas del proyecto», active and in date. */
+/**
+ * Staff by domain, or an outside person a project lists in «Personas del proyecto», active and in date. An account a
+ * registry lists with an external role is external even with a company email: out of date, it cannot sign in.
+ */
 async function puedeEntrar(email: string): Promise<boolean> {
+  const externo = await registroExterno(email, PROJECTS.map(p => p.slug));
+  if (externo.registrado) return externo.vigente;
   if (isStaffEmail(email)) return true;
   for (const p of PROJECTS) if (await personaVigente(p.slug, email)) return true;
   return false;

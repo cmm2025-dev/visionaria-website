@@ -1,3 +1,4 @@
+import { readFileSync } from 'fs';
 import { put, get } from '@vercel/blob';
 
 /**
@@ -8,13 +9,17 @@ import { put, get } from '@vercel/blob';
  * «Personas del proyecto» page by the people the project names as its administrators.
  */
 
-export type RolPersona = 'contratista_fo' | 'inspector_fo' | 'oficina';
+export type RolPersona = 'contratista_fo' | 'inspector_fo' | 'oficina' | 'terreno_externo';
 
 export const ROL_PERSONA_LABEL: Record<RolPersona, string> = {
   contratista_fo: 'Contratista de fibra (registra la ejecución)',
   inspector_fo: 'Inspector de fibra (registra la inspección)',
   oficina: 'Oficina (Administrador de Contrato o Ingeniería)',
+  terreno_externo: 'Terreno externo (supervisor de un subcontrato: captura y envía el parte diario de sus zonas)',
 };
+
+/** Roles that make an account external everywhere, even with a company email (permissions by role, never by domain). */
+export const ROLES_EXTERNOS: RolPersona[] = ['terreno_externo'];
 
 export interface Persona {
   email: string;
@@ -39,7 +44,24 @@ const SEMILLA: Record<string, Persona[]> = {
 
 const ruta = (slug: string) => `intranet/proyectos/${slug}/personas.json`;
 
+/**
+ * Local test runs only (tools/pruebas-aislamiento): with no Blob store and outside Vercel, the registry can come from a
+ * JSON file ({ "<slug>": Persona[] }). A deployment always has the store, so this never applies there.
+ */
+function personasDePrueba(slug: string): Persona[] | null {
+  const archivo = process.env.PERSONAS_PRUEBA_ARCHIVO;
+  if (!archivo || process.env.BLOB_READ_WRITE_TOKEN || process.env.VERCEL) return null;
+  try {
+    const data = JSON.parse(readFileSync(archivo, 'utf8')) as Record<string, Persona[]>;
+    return Array.isArray(data[slug]) ? data[slug] : [];
+  } catch {
+    return null;
+  }
+}
+
 export async function getPersonas(slug: string): Promise<Persona[]> {
+  const prueba = personasDePrueba(slug);
+  if (prueba) return prueba;
   if (!process.env.BLOB_READ_WRITE_TOKEN) return SEMILLA[slug] ?? [];
   try {
     const res = await get(ruta(slug), { access: 'private', useCache: false });
@@ -72,7 +94,7 @@ export async function personaVigente(slug: string, email: string): Promise<Perso
 const EMAIL = /^[A-Za-z0-9._%+-]+@[A-Za-z0-9.-]+\.[A-Za-z]{2,}$/;
 
 /** Checks and normalizes a list sent from the page; the message says what is wrong, in Spanish, for the page. */
-export function validarPersonas(input: unknown, comunas: string[]): { personas: Persona[] } | { error: string } {
+export function validarPersonas(input: unknown, comunas: string[], permitidos: RolPersona[]): { personas: Persona[] } | { error: string } {
   if (!Array.isArray(input)) return { error: 'La lista no es válida.' };
   const vistos = new Set<string>();
   const out: Persona[] = [];
@@ -86,13 +108,34 @@ export function validarPersonas(input: unknown, comunas: string[]): { personas: 
     const nombre = String(x.nombre ?? '').trim(), cargo = String(x.cargo ?? '').trim(), empresa = String(x.empresa ?? '').trim();
     if (!nombre || !cargo || !empresa) return { error: `${fila}: faltan nombre, cargo o empresa.` };
     if ([nombre, cargo, empresa].some(s => s.length > 120)) return { error: `${fila}: un texto es demasiado largo.` };
-    const roles = (Array.isArray(x.roles) ? x.roles : []).filter((r): r is RolPersona => r in ROL_PERSONA_LABEL);
+    const roles = (Array.isArray(x.roles) ? x.roles : []).filter((r): r is RolPersona => permitidos.includes(r as RolPersona));
     const com = (Array.isArray(x.comunas) ? x.comunas : []).filter(c => comunas.includes(String(c))).map(String);
     if (!roles.length) return { error: `${fila}: elige al menos un rol.` };
-    if (!com.length) return { error: `${fila}: elige al menos una comuna.` };
+    if (!com.length) return { error: `${fila}: elige al menos una zona o comuna.` };
+    if (roles.some(r => ROLES_EXTERNOS.includes(r)) && !x.vigenteHasta) {
+      return { error: `${fila}: un externo necesita la fecha de término de su subcontrato.` };
+    }
     const vigenteHasta = x.vigenteHasta ? String(x.vigenteHasta) : null;
     if (vigenteHasta && !/^\d{4}-\d{2}-\d{2}$/.test(vigenteHasta)) return { error: `${fila}: la fecha de término no es válida.` };
     out.push({ email, nombre, cargo, empresa, roles, comunas: com, vigenteHasta, activo: x.activo !== false });
   }
   return { personas: out };
+}
+
+/**
+ * Whether a project's registry lists this email with an external role, in date or not. Such an account is external
+ * everywhere: it never reads staff content nor gets internal notices, even with a company email, and once out of date
+ * it cannot sign in at all.
+ */
+export async function registroExterno(email: string, slugs: string[]): Promise<{ registrado: boolean; vigente: boolean }> {
+  const target = email.trim().toLowerCase();
+  let registrado = false, vigente = false;
+  for (const slug of slugs) {
+    const p = (await getPersonas(slug)).find(x => x.email === target);
+    if (p && p.roles.some(r => ROLES_EXTERNOS.includes(r))) {
+      registrado = true;
+      if (estaVigente(p)) vigente = true;
+    }
+  }
+  return { registrado, vigente };
 }
