@@ -244,6 +244,57 @@ class Plazos(Base):
         self.assertEqual(self.L.verificar(self.conn), [])
 
 
+class OrigenMop(Base):
+    """Actos del MOP o del Inspector Fiscal que llegan por COAR (traspaso v6: ES-002 §3.2, ES-003 §3.6)."""
+    def acto(self, **o):
+        base = {'tipo': 'Oficio', 'numero': 'ORD-123', 'fecha_acto': '2027-04-05', 'fecha_comunicacion_coar': '2027-04-08', 'medio': 'Carta certificada'}
+        base.update(o)
+        return base
+
+    def test_plazo_desde_la_comunicacion_de_coar(self):
+        f = self.reg(sentido='entrante', tipo='CL', folio_coar='GGCA-090/27', tema='Contrato', origen_mop=self.acto(),
+                     plazo={'id': 'REQUERIMIENTO_IF', 'fijada': '2027-04-20'})
+        c = self.conn.execute('SELECT relaciones, limite FROM comunicaciones WHERE folio=%s', (f,)).fetchone()
+        o = c['relaciones']['origen_mop']
+        self.assertEqual((o['efecto'], o['copia']), ('2027-04-10', 'Sin copia'))       # carta certificada: 2 días corridos después
+        self.assertEqual(c['limite'], datetime.date(2027, 4, 20))
+        g = self.reg(sentido='entrante', tipo='CL', folio_coar='GGCA-091/27', tema='Contrato', origen_mop=self.acto(medio='En mano', fecha_comunicacion_coar='2027-04-09'),
+                     plazo={'id': 'COBRO'})
+        self.assertEqual(self.conn.execute('SELECT limite FROM comunicaciones WHERE folio=%s', (g,)).fetchone()['limite'],
+                         datetime.date(2027, 4, 29))                                     # 20 días corridos desde la entrega en mano
+
+    def test_obligatorios_y_solo_en_entrantes_de_coar(self):
+        for o in ({'tipo': 'Circular'}, {'medio': 'Fax'}, {'fecha_acto': ''}, {'fecha_comunicacion_coar': '2027-04-01'}):
+            with self.assertRaises(self.L.LibroError, msg=o):
+                self.reg(sentido='entrante', tipo='CL', folio_coar='GGCA-092/27', tema='Contrato', origen_mop=self.acto(**o))
+            self.conn.rollback()
+        with self.assertRaisesRegex(self.L.LibroError, 'entrantes de COAR'):
+            self.reg(sentido='saliente', tipo='CL', tema='Contrato', origen_mop=self.acto())
+        self.conn.rollback()
+        with self.assertRaisesRegex(self.L.LibroError, 'origen MOP'):                         # requiere_origen_mop
+            self.reg(sentido='entrante', tipo='CL', folio_coar='GGCA-093/27', tema='Multa', plazo={'id': 'MULTA_MOP', 'evento': '2027-06-30'})
+        self.conn.rollback()
+
+    def test_multa_sin_vencimiento_para_coar_queda_marcada_y_avisa_a_la_direccion(self):
+        f = self.reg(sentido='entrante', tipo='CL', folio_coar='GGCA-094/27', tema='Multa', origen_mop=self.acto(tipo='Resolución'),
+                     plazo={'id': 'MULTA_MOP'})
+        c = self.conn.execute('SELECT limite, plazo_notas FROM comunicaciones WHERE folio=%s', (f,)).fetchone()
+        self.assertEqual((c['limite'], c['plazo_notas']), (None, [self.L.FALTA_VENCIMIENTO]))
+        g = self.reg(sentido='entrante', tipo='CL', folio_coar='GGCA-095/27', tema='Multa', origen_mop=self.acto(tipo='Resolución'),
+                     plazo={'id': 'MULTA_MOP', 'evento': '2027-06-30'})
+        self.assertEqual(self.conn.execute('SELECT limite FROM comunicaciones WHERE folio=%s', (g,)).fetchone()['limite'],
+                         datetime.date(2027, 6, 9))                                       # 15 días hábiles antes del 30-06
+        avisados = [x[0] for x in self.L.avisos_origen_mop(self.conn)]
+        self.assertIn(f, avisados)
+        self.assertNotIn(f, [x[0] for x in self.L.avisos_origen_mop(self.conn)])           # una vez
+        k = self.conn.execute("SELECT para, asunto FROM correos WHERE evento=%s", ('origen_mop:' + f,)).fetchone()
+        self.assertEqual(k['para'], [DIRECTOR])
+        self.assertIn('Acto del MOP: Resolución', k['asunto'])
+        r = self.L.resumen_libro(self.conn)
+        self.assertEqual(next(x for x in r['folios'] if x['folio'] == f)['origen_mop']['tipo'], 'Resolución')
+        self.assertIn('Oficio', r['meta']['origen_mop']['tipos'])
+
+
 class Cola(Base):
     def solicitud(self, **s):
         base = {'version': 1, 'id': uuid.uuid4().hex[:16], 'por': JP, 'accion': 'registrar',

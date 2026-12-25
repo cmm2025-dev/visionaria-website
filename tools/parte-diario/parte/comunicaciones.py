@@ -131,8 +131,41 @@ def _fecha_hora(v, campo):
     return d if d.tzinfo else d.replace(tzinfo=CHILE)
 
 
-def _plazo(p, feriados):
-    """(definición guardada, límite, límite con hora, notas) de la solicitud."""
+# Origen MOP (ES-002 §3.2; ES-003 §3.6): un acto del MOP o del Inspector Fiscal que nos llega por COAR.
+ORIGEN_MOP = {'tipos': ['Anotación en el libro de explotación', 'Oficio', 'Resolución', 'Otro'],
+              'medios': list(plazos.MEDIOS_COAR), 'copia': ['Adjunta', 'Sin copia']}
+FALTA_VENCIMIENTO = 'Falta el vencimiento para COAR.'
+
+
+def _fecha_simple(v, campo):
+    try:
+        return datetime.date.fromisoformat(str(v or '')[:10])
+    except ValueError:
+        raise LibroError('Falta «%s» o no es una fecha válida.' % campo)
+
+
+def _origen_mop(o):
+    """El bloque «Origen MOP» normalizado, con la fecha desde la que corren los plazos (cl. 36.1)."""
+    if not isinstance(o, dict):
+        raise LibroError('El origen MOP no es válido.')
+    if o.get('tipo') not in ORIGEN_MOP['tipos']:
+        raise LibroError('Origen MOP: elige el tipo de acto (%s).' % ', '.join(ORIGEN_MOP['tipos']))
+    if o.get('medio') not in ORIGEN_MOP['medios']:
+        raise LibroError('Origen MOP: indica cómo lo comunicó COAR (%s).' % ', '.join(ORIGEN_MOP['medios']))
+    copia = o.get('copia') or 'Sin copia'
+    if copia not in ORIGEN_MOP['copia']:
+        raise LibroError('Origen MOP: la copia del acto es «Adjunta» o «Sin copia».')
+    acto, comunicacion = _fecha_simple(o.get('fecha_acto'), 'fecha del acto'), _fecha_simple(o.get('fecha_comunicacion_coar'), 'fecha de la comunicación de COAR')
+    if comunicacion < acto:
+        raise LibroError('Origen MOP: la comunicación de COAR no puede ser anterior al acto.')
+    return {'tipo': o['tipo'], 'numero': _texto(o.get('numero'), 'número del acto', 60), 'fecha_acto': acto.isoformat(),
+            'fecha_comunicacion_coar': comunicacion.isoformat(), 'medio': o['medio'], 'copia': copia,
+            'efecto': plazos.efecto_comunicacion(comunicacion, o['medio']).isoformat()}
+
+
+def _plazo(p, feriados, origen=None):
+    """(definición guardada, límite, límite con hora, notas) de la solicitud. Con origen MOP, el plazo corre desde la
+    comunicación de COAR, salvo los que el contrato fija contra el vencimiento de COAR."""
     if not p:
         return None, None, None, []
     if not isinstance(p, dict):
@@ -141,15 +174,25 @@ def _plazo(p, feriados):
         definicion = plazos.contrato().get(p['id'])
         if not definicion:
             raise LibroError('Plazo desconocido: %s.' % p['id'])
+        if definicion.get('requiere_origen_mop') and not origen:
+            raise LibroError('El plazo %s es de un acto del MOP o del Inspector Fiscal: registra su origen MOP.' % p['id'])
+        unidad, antes_de = definicion['plazo']['unidad'], definicion['plazo'].get('antes_de') or ''
+        guardado = {k: p[k] for k in ('id', 'gatillo', 'evento', 'fijada') if p.get(k)}
+        guardado['base'] = definicion.get('base')
+        if 'COAR' in antes_de and not p.get('evento'):
+            # Se calcula contra el vencimiento de COAR: sin él no hay fecha, y se le pide (ES-002 §3.2).
+            return guardado, None, None, [FALTA_VENCIMIENTO]
+        if origen and unidad not in ('antes_de', 'fijado_por_documento') and not antes_de:
+            p = {**p, 'gatillo': origen['efecto']}
+            guardado['gatillo'] = origen['efecto']
+            guardado['desde'] = 'comunicación de COAR (cl. 36.1)'
         gatillo = _fecha_hora(p.get('gatillo'), 'gatillo del plazo')
-        if not gatillo and definicion['plazo']['unidad'] not in ('antes_de', 'fijado_por_documento'):
+        if not gatillo and unidad not in ('antes_de', 'fijado_por_documento') and not antes_de:
             raise LibroError('El plazo %s necesita la fecha del hecho que lo gatilla.' % p['id'])
         try:
             r = plazos.calcular(definicion, gatillo or ahora(), feriados, evento=p.get('evento'), fijada=p.get('fijada'))
         except (plazos.PlazoError, ValueError) as e:
             raise LibroError(str(e))
-        guardado = {k: p[k] for k in ('id', 'gatillo', 'evento', 'fijada') if p.get(k)}
-        guardado['base'] = definicion.get('base')
         return guardado, r['limite'], r['limite_hora'], r['notas']
     if p.get('limite'):
         try:
@@ -200,6 +243,11 @@ def registrar(conn, s, por, origen='intranet', cfg=None, estado_inicial=None):
         folio = '%s-%s-%04d' % (cfg['codigo'], serie, numero)
     tema = _texto(s.get('tema'), 'tema', 120)
     relaciones = dict(s.get('relaciones')) if isinstance(s.get('relaciones'), dict) else {}
+    mop = None
+    if s.get('origen_mop'):
+        if not (sentido == 'entrante' and tipo == 'CL'):
+            raise LibroError('El origen MOP va solo en entrantes de COAR.')
+        mop = relaciones['origen_mop'] = _origen_mop(s['origen_mop'])
     if correo.codificacion():
         # Asunto de Costa Arauco (ES-003 §3.5): tema del catálogo, descripción y, en lo propio, el folio al final.
         canon = correo.tema_del_catalogo(tema)
@@ -212,7 +260,7 @@ def registrar(conn, s, por, origen='intranet', cfg=None, estado_inicial=None):
         tema = canon
     else:
         asunto, tema = correo.asunto(tipo, tema), correo.tema_normalizado(tema)
-    plazo_guardado, limite, limite_hora, notas = _plazo(s.get('plazo'), cfg['feriados'])
+    plazo_guardado, limite, limite_hora, notas = _plazo(s.get('plazo'), cfg['feriados'], mop)
     fila = {
         'folio': folio, 'serie': serie, 'numero': numero, 'sentido': sentido, 'tipo': tipo,
         # El asunto sigue la regla 15 de la Sala, armado por correo.py con el prefijo del proyecto.
@@ -355,6 +403,8 @@ def recalcular_plazos(conn, cfg=None):
         p = f['plazo'] or {}
         if f['vencida'] or not p.get('id') or p['id'] not in definiciones:
             continue
+        if 'COAR' in (definiciones[p['id']]['plazo'].get('antes_de') or '') and not p.get('evento'):
+            continue
         try:
             r = plazos.calcular(definiciones[p['id']], _fecha_hora(p.get('gatillo'), 'gatillo') or f['limite'],
                                 feriados, evento=p.get('evento'), fijada=p.get('fijada'))
@@ -417,6 +467,44 @@ def alertas(conn, hoy=None, cfg=None):
     return enviadas
 
 
+def avisos_origen_mop(conn, cfg=None):
+    """Todo folio con origen MOP avisa a la Dirección el mismo día (ES-002 §3.2, regla 22 de la Sala; plazo
+    ORIGEN_MOP). Una vez por folio. Devuelve los folios avisados."""
+    cfg = cfg or config()
+    avisados = []
+    filas = conn.execute("""SELECT folio, asunto, tema, relaciones, limite, plazo_notas FROM comunicaciones c
+                            WHERE relaciones ? 'origen_mop'
+                              AND NOT EXISTS (SELECT 1 FROM correos k WHERE k.evento = 'origen_mop:' || c.folio)""").fetchall()
+    for f in filas:
+        o = f['relaciones']['origen_mop']
+        texto = ('Llegó por COAR un acto del MOP o del Inspector Fiscal.\nFolio: %s\nActo: %s%s, del %s\nComunicación de COAR: %s, %s'
+                 '\nEl plazo corre desde el %s (cl. 36.1)%s%s%s\n\nRelaciónalo con el hecho, la orden, la multa o la variación que '
+                 'corresponda, en «Comunicaciones» de la Intranet.' % (
+                     f['folio'], o['tipo'], ' N° %s' % o['numero'] if o.get('numero') else '',
+                     datetime.date.fromisoformat(o['fecha_acto']).strftime('%d-%m-%Y'),
+                     datetime.date.fromisoformat(o['fecha_comunicacion_coar']).strftime('%d-%m-%Y'), o['medio'].lower(),
+                     datetime.date.fromisoformat(o['efecto']).strftime('%d-%m-%Y'),
+                     ' · Fecha límite: %s' % f['limite'].strftime('%d-%m-%Y') if f['limite'] else '',
+                     '\n%s Pídelo a COAR.' % FALTA_VENCIMIENTO if FALTA_VENCIMIENTO in (f['plazo_notas'] or []) else '',
+                     '\nSin copia del acto: el Administrador la pide a COAR.' if o.get('copia') == 'Sin copia' else ''))
+        resultado = None
+        if correo.proyecto() is not None:
+            try:
+                if correo.codificacion():
+                    resultado = correo.enviar(conn, 'INT', f['tema'], cfg['direccion'] or correo.destinatarios('plazos'), texto,
+                                              'origen_mop:' + f['folio'], descripcion='Acto del MOP: %s' % o['tipo'],
+                                              folio=f['folio'] if not f['folio'].startswith('COAR-') else None)
+                else:
+                    resultado = correo.enviar(conn, 'INT', 'ORIGEN MOP %s' % f['folio'], cfg['direccion'] or correo.destinatarios('plazos'), texto, 'origen_mop:' + f['folio'])
+            except Exception:
+                conn.rollback()
+                log.exception('No se pudo avisar el origen MOP de %s.', f['folio'])
+                resultado = 'error'
+        conn.commit()
+        avisados.append((f['folio'], resultado))
+    return avisados
+
+
 # --- Resumen para la Intranet («Comunicaciones», E2.4) -------------------------------------------------------------
 
 DETALLE_VISIBLE = ('fecha', 'medio', 'evidencia', 'fecha_efecto', 'constancia', 'texto', 'folio', 'limite', 'limite_anterior', 'motivo')
@@ -461,6 +549,7 @@ def resumen_libro(conn, cfg=None, hoy=None):
             'corrige': f['corrige'], 'corregido_por': corregidos.get(f['folio']),
             'revisar': bool(rel.get('revisar_tema') or (rel.get('correspondencia') or {}).get('revisar')),
             'fecha_efecto': (rel.get('correspondencia') or {}).get('fecha_efecto'),
+            'origen_mop': rel.get('origen_mop'),
             'eventos': eventos, 'documentos': documentos, 'registro': registros.get(f['folio']),
         })
     solicitudes = [{**r, 'procesado_en': _iso(r['procesado_en'])} for r in conn.execute(
@@ -468,7 +557,10 @@ def resumen_libro(conn, cfg=None, hoy=None):
     meta = {
         'temas': list((correo.codificacion() or {}).get('temas') or []),
         'plazos': [{'id': p['id'], 'comunica': p.get('comunica'), 'gatillo': p.get('gatillo'), 'base': p.get('base'),
-                    'unidad': p['plazo']['unidad']} for p in plazos.contrato().values()],
+                    'unidad': p['plazo']['unidad'], 'antes_de': p['plazo'].get('antes_de'),
+                    'requiere_origen_mop': bool(p.get('requiere_origen_mop')), 'interno': bool(p.get('interno'))}
+                   for p in plazos.contrato().values()],
+        'origen_mop': ORIGEN_MOP,
         'estados': ESTADOS, 'direccion': cfg['direccion'], 'administrador': cfg['administrador'], 'hoy': hoy.isoformat(),
     }
     return {'folios': folios, 'solicitudes': solicitudes, 'meta': meta}
@@ -596,6 +688,7 @@ def pasada(dbx, conn):
     ingestar(dbx, conn, cfg)
     from . import correspondencia
     correspondencia.pasada(dbx, conn)
+    avisos_origen_mop(conn, cfg)
     for folio, antes, ahora_ in recalcular_plazos(conn, cfg):
         log.info('Libro: el plazo de %s pasa del %s al %s (tabla de feriados vigente).', folio, antes, ahora_)
     marcadas = marcar_vencidas(conn)

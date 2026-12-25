@@ -232,7 +232,8 @@ export default function ComunicacionesClient({ locale, slug, nombre }: { locale:
                       <td className="px-4 py-3 font-mono text-xs whitespace-nowrap">{f.folio}{f.revisar && <AlertTriangle size={12} className="inline ml-1" style={{ color: '#b7791f' }} aria-label="Por revisar" />}</td>
                       <td className="px-4 py-3">
                         <span className="block">{f.asunto}</span>
-                        <span className="text-xs text-slate-400">{SENTIDO[f.sentido]} · {f.tipo} · {f.tema}{f.remitente ? ` · ${f.remitente}` : ''}</span>
+                        <span className="text-xs text-slate-400">{SENTIDO[f.sentido]} · {f.tipo} · {f.tema}{f.remitente ? ` · ${f.remitente}` : ''}
+                          {f.origen_mop && <> · <strong>Origen MOP</strong>: acto del {fecha(f.origen_mop.fecha_acto)}, comunicado por COAR el {fecha(f.origen_mop.fecha_comunicacion_coar)}</>}</span>
                       </td>
                       <td className="px-4 py-3 whitespace-nowrap">{f.estado}{f.vencida && f.semaforo !== 'cerrado' ? ' · Vencida' : ''}</td>
                       <td className="px-4 py-3 whitespace-nowrap">{fecha(f.limite)}</td>
@@ -291,6 +292,18 @@ function Ficha({ f, meta, email, slug, onCerrar, enviar }: {
         <div><dt className="text-xs text-slate-400">Decisión mayor</dt><dd>{f.decision_mayor ? 'Sí: requiere aprobación de la Dirección' : 'No'}</dd></div>
       </dl>
       {f.plazo_notas.length > 0 && <p className="text-xs" style={{ color: '#b7791f' }}>{f.plazo_notas.join(' ')}</p>}
+      {f.origen_mop && (
+        <div className="rounded-lg border p-4" style={{ borderColor: 'var(--border)' }}>
+          <h3 className="text-sm font-semibold mb-2">Origen MOP · acto del MOP o del Inspector Fiscal transmitido por COAR</h3>
+          <dl className="grid sm:grid-cols-3 gap-x-6 gap-y-2 text-sm">
+            <div><dt className="text-xs text-slate-400">Acto</dt><dd>{f.origen_mop.tipo}{f.origen_mop.numero ? ` N° ${f.origen_mop.numero}` : ''}</dd></div>
+            <div><dt className="text-xs text-slate-400">Fecha del acto</dt><dd>{fecha(f.origen_mop.fecha_acto)}</dd></div>
+            <div><dt className="text-xs text-slate-400">Comunicación de COAR</dt><dd>{fecha(f.origen_mop.fecha_comunicacion_coar)} · {f.origen_mop.medio}</dd></div>
+            <div><dt className="text-xs text-slate-400">El plazo corre desde (cl. 36.1)</dt><dd>{fecha(f.origen_mop.efecto)}</dd></div>
+            <div><dt className="text-xs text-slate-400">Copia del acto</dt><dd style={{ color: f.origen_mop.copia === 'Sin copia' ? '#b7791f' : undefined }}>{f.origen_mop.copia === 'Sin copia' ? 'Sin copia: el Administrador la pide a COAR' : 'Adjunta'}</dd></div>
+          </dl>
+        </div>
+      )}
       {f.registro && <Registro r={f.registro} />}
 
       <div>
@@ -393,6 +406,9 @@ function Alta({ meta, folios, onCerrar, onEnviar }: { meta: LibroMeta; folios: L
   const [plazo, setPlazo] = useState<{ modo: 'ninguno' | 'contrato' | 'manual'; id: string; gatillo: string; evento: string; fijada: string; limite: string; base: string }>(
     { modo: 'ninguno', id: meta.plazos[0]?.id ?? '', gatillo: '', evento: '', fijada: '', limite: '', base: '' });
   const [enviando, setEnviando] = useState(false);
+  const om = meta.origen_mop ?? { tipos: [], medios: [], copia: [] };
+  const [mop, setMop] = useState({ activo: false, tipo: om.tipos[0] ?? '', numero: '', fecha_acto: '', fecha_comunicacion_coar: '', medio: om.medios[0] ?? '', copia: 'Sin copia' });
+  const conMop = mop.activo && d.sentido === 'entrante' && d.tipo === 'CL';
   const cambiar = (c: Partial<typeof d>) => setD(prev => {
     const n = { ...prev, ...c };
     if (n.sentido === 'interno') n.tipo = 'INT';
@@ -406,7 +422,8 @@ function Alta({ meta, folios, onCerrar, onEnviar }: { meta: LibroMeta; folios: L
       e.preventDefault();
       setEnviando(true);
       const datos: Record<string, unknown> = { ...d, folio_coar: d.sentido === 'entrante' && d.tipo === 'CL' ? d.folio_coar : undefined, corrige: d.corrige || undefined };
-      if (plazo.modo === 'contrato') datos.plazo = { id: plazo.id, gatillo: conZona(plazo.gatillo) || undefined, evento: plazo.evento || undefined, fijada: plazo.fijada || undefined };
+      if (conMop) { const { activo: _a, ...origen } = mop; void _a; datos.origen_mop = origen; }
+      if (plazo.modo === 'contrato') datos.plazo = { id: plazo.id, gatillo: conMop ? undefined : conZona(plazo.gatillo) || undefined, evento: plazo.evento || undefined, fijada: plazo.fijada || undefined };
       if (plazo.modo === 'manual') datos.plazo = { limite: plazo.limite, base: plazo.base };
       await onEnviar(datos);
       setEnviando(false);
@@ -439,6 +456,37 @@ function Alta({ meta, folios, onCerrar, onEnviar }: { meta: LibroMeta; folios: L
         <Etiqueta>Número de la carta de COAR
           <input required className={campo} style={estiloCampo} value={d.folio_coar} onChange={e => cambiar({ folio_coar: e.target.value })} placeholder="GGCA-072/26" />
         </Etiqueta>
+      )}
+      {d.sentido === 'entrante' && d.tipo === 'CL' && (
+        <fieldset className="sm:col-span-2 rounded-lg border p-4 grid sm:grid-cols-3 gap-3" style={{ borderColor: 'var(--border)' }}>
+          <legend className="text-xs text-slate-400 px-1">Origen MOP</legend>
+          <label className="flex items-center gap-2 text-sm sm:col-span-3">
+            <input type="checkbox" checked={mop.activo} onChange={e => setMop({ ...mop, activo: e.target.checked })} /> Transmite un acto del MOP o del Inspector Fiscal (anotación en el libro de explotación, oficio o resolución)
+          </label>
+          {mop.activo && (
+            <>
+              <Etiqueta>Tipo de acto
+                <select className={campo} style={estiloCampo} value={mop.tipo} onChange={e => setMop({ ...mop, tipo: e.target.value })}>{om.tipos.map(t => <option key={t}>{t}</option>)}</select>
+              </Etiqueta>
+              <Etiqueta>Número del acto
+                <input required maxLength={60} className={campo} style={estiloCampo} value={mop.numero} onChange={e => setMop({ ...mop, numero: e.target.value })} placeholder="Folio de la anotación u oficio" />
+              </Etiqueta>
+              <Etiqueta>Fecha del acto
+                <input type="date" required className={campo} style={estiloCampo} value={mop.fecha_acto} onChange={e => setMop({ ...mop, fecha_acto: e.target.value })} />
+              </Etiqueta>
+              <Etiqueta>Fecha de la comunicación de COAR
+                <input type="date" required className={campo} style={estiloCampo} value={mop.fecha_comunicacion_coar} onChange={e => setMop({ ...mop, fecha_comunicacion_coar: e.target.value })} />
+              </Etiqueta>
+              <Etiqueta>Medio
+                <select className={campo} style={estiloCampo} value={mop.medio} onChange={e => setMop({ ...mop, medio: e.target.value })}>{om.medios.map(t => <option key={t}>{t}</option>)}</select>
+              </Etiqueta>
+              <Etiqueta>Copia del acto
+                <select className={campo} style={estiloCampo} value={mop.copia} onChange={e => setMop({ ...mop, copia: e.target.value })}>{om.copia.map(t => <option key={t}>{t}</option>)}</select>
+              </Etiqueta>
+              <p className="text-xs text-slate-400 sm:col-span-3">El plazo corre desde la comunicación de COAR (cl. 36.1): en mano, desde la entrega; por carta certificada, dos días corridos después del envío; por correo, desde la constancia de envío. La Dirección recibe el aviso el mismo día.</p>
+            </>
+          )}
+        </fieldset>
       )}
       <Etiqueta>Remitente
         <input className={campo} style={estiloCampo} value={d.remitente} onChange={e => cambiar({ remitente: e.target.value })} />
@@ -480,10 +528,20 @@ function Alta({ meta, folios, onCerrar, onEnviar }: { meta: LibroMeta; folios: L
           <>
             <Etiqueta>Plazo
               <select className={campo} style={estiloCampo} value={plazo.id} onChange={e => setPlazo({ ...plazo, id: e.target.value })}>
-                {meta.plazos.map(p => <option key={p.id} value={p.id}>{p.id}{p.base ? ` · ${p.base}` : ''}</option>)}
+                {meta.plazos.filter(p => !p.interno).map(p => <option key={p.id} value={p.id}>{p.id}{p.base ? ` · ${p.base}` : ''}</option>)}
               </select>
             </Etiqueta>
-            {definicion?.unidad === 'antes_de' ? (
+            {definicion?.requiere_origen_mop && !conMop && (
+              <p className="text-xs sm:col-span-3" style={{ color: '#ef4444' }}>Este plazo es de un acto del MOP o del Inspector Fiscal: marca y completa el origen MOP.</p>
+            )}
+            {definicion?.antes_de?.includes('COAR') ? (
+              <Etiqueta>Vencimiento para COAR (si COAR lo informó)
+                <input type="date" className={campo} style={estiloCampo} value={plazo.evento} onChange={e => setPlazo({ ...plazo, evento: e.target.value })} />
+                <span>Sin él, el folio queda marcado «Falta el vencimiento para COAR» y se le pide.</span>
+              </Etiqueta>
+            ) : conMop && definicion && !['antes_de', 'fijado_por_documento'].includes(definicion.unidad) && !definicion.antes_de ? (
+              <p className="text-sm sm:col-span-2 self-end">Corre desde la comunicación de COAR (cl. 36.1).</p>
+            ) : definicion?.unidad === 'antes_de' ? (
               <Etiqueta>Fecha del evento
                 <input type="date" required className={campo} style={estiloCampo} value={plazo.evento} onChange={e => setPlazo({ ...plazo, evento: e.target.value })} />
               </Etiqueta>

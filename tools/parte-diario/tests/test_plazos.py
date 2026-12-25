@@ -32,7 +32,7 @@ class Calendario(unittest.TestCase):
 
 class TiposDePlazo(unittest.TestCase):
     def test_todos_los_plazos_del_contrato_tienen_unidad_conocida(self):
-        self.assertEqual(len(C), 24)
+        self.assertEqual(len(C), 25)                                 # v6 del traspaso agrega ORIGEN_MOP
         for p in C.values():
             self.assertIn(p['plazo']['unidad'], plazos.UNIDADES, p['id'])
 
@@ -209,3 +209,17 @@ class SemaforoYAlertas(unittest.TestCase):
 
 if __name__ == '__main__':
     unittest.main()
+
+
+class ComputoCOAR(unittest.TestCase):
+    """Desde cuándo corre un plazo comunicado por COAR (cl. 36.1; traspaso v6, plazos.json → «computo»)."""
+    def test_por_medio(self):
+        self.assertEqual(plazos.efecto_comunicacion(D(2027, 4, 8), 'En mano'), D(2027, 4, 8))
+        self.assertEqual(plazos.efecto_comunicacion(D(2027, 4, 8), 'Carta certificada'), D(2027, 4, 10))
+        self.assertEqual(plazos.efecto_comunicacion(D(2027, 4, 8), 'Correo electrónico'), D(2027, 4, 8))
+        with self.assertRaises(plazos.PlazoError):
+            plazos.efecto_comunicacion(D(2027, 4, 8), 'Fax')
+
+    def test_origen_mop_el_mismo_dia(self):
+        r = plazos.calcular(C['ORIGEN_MOP'], D(2027, 4, 8), plazos.Feriados([]))
+        self.assertEqual(r['limite'], D(2027, 4, 8))

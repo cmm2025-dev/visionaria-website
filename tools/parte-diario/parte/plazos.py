@@ -23,7 +23,7 @@ import json
 import os
 
 AQUI = os.path.dirname(os.path.abspath(__file__))
-UNIDADES = ('dias_habiles', 'dias_corridos', 'antes_de', 'inmediato', 'fijado_por_documento', 'mensual',
+UNIDADES = ('dias_habiles', 'dias_corridos', 'antes_de', 'inmediato', 'mismo_dia', 'fijado_por_documento', 'mensual',
             'estado_de_pago_siguiente')
 UMBRAL_AMARILLO, UMBRAL_ROJO = 5, 2
 
@@ -103,6 +103,25 @@ def _fecha(v, campo):
     return datetime.date.fromisoformat(str(v))
 
 
+MEDIOS_COAR = ('En mano', 'Carta certificada', 'Correo electrónico')
+
+
+def efecto_comunicacion(fecha, medio):
+    """Desde cuándo corre un plazo comunicado por COAR (cl. 36.1; plazos_contrato.json → «computo»): en mano, la fecha
+    de entrega; por carta certificada, dos días corridos después del envío; por correo, la constancia de envío."""
+    if medio not in MEDIOS_COAR:
+        raise PlazoError('Medio de la comunicación desconocido: %s.' % medio)
+    if medio == 'Carta certificada':
+        dias = int(((_computo().get('carta_certificada') or {}).get('valor')) or 2)
+        return fecha + datetime.timedelta(days=dias)
+    return fecha
+
+
+def _computo():
+    with open(os.path.join(AQUI, 'plazos_contrato.json'), encoding='utf-8') as fh:
+        return json.load(fh).get('computo') or {}
+
+
 def calcular(definicion, gatillo, feriados, evento=None, fijada=None):
     """Fecha límite de una comunicación.
 
@@ -139,6 +158,9 @@ def calcular(definicion, gatillo, feriados, evento=None, fijada=None):
         limite = base
         limite_hora = gatillo_hora
         notas.append('De inmediato.')
+    elif unidad == 'mismo_dia':
+        limite = base
+        notas.append('El mismo día.')
     elif unidad == 'fijado_por_documento':
         limite = _fecha(fijada, 'la fecha que fija el documento')
     elif unidad == 'mensual':

@@ -16,4 +16,6 @@ assert.throws(() => cuerpoSolicitud({ accion: 'registrar', datos: { sentido: 'sa
 assert.deepEqual(cuerpoSolicitud({ accion: 'nota', folio: 'CAR-CL-0001', texto: ' hola ' }), { accion: 'nota', folio: 'CAR-CL-0001', texto: 'hola' });
 const r = cuerpoSolicitud({ accion: 'registrar', datos: { sentido: 'entrante', tipo: 'CL', tema: 'Contrato', folio_coar: 'GGCA-080/27', plazo: { limite: '2027-02-01', base: 'cl. 13' }, extra: 'x' } });
 assert.deepEqual(r, { accion: 'registrar', datos: { sentido: 'entrante', tipo: 'CL', tema: 'Contrato', folio_coar: 'GGCA-080/27', destinatarios: [], copias: [], decision_mayor: false, plazo: { limite: '2027-02-01', base: 'cl. 13' } } });
+assert.throws(() => cuerpoSolicitud({ accion: 'registrar', datos: { sentido: 'saliente', tipo: 'CL', tema: 'a', origen_mop: { tipo: 'Oficio' } } }), /entrantes de COAR/);
+assert.throws(() => cuerpoSolicitud({ accion: 'registrar', datos: { sentido: 'entrante', tipo: 'CL', tema: 'a', origen_mop: { tipo: 'Oficio', numero: '1', fecha_acto: '2027-01-04', medio: 'En mano' } } }), /comunicación de COAR/);
 console.log('firma del libro: igual que el servicio; validación del formulario: ok');

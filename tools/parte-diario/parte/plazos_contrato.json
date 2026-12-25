@@ -1,6 +1,18 @@
 {
  "fuente": "CAR-01-ES-002, §3.4",
  "dia_habil": "lunes a viernes sin feriados (tabla «Feriados» del registro maestro CAR-01-RG-001)",
+ "computo": {
+  "desde": "comunicación de COAR",
+  "base": "cl. 36.1",
+  "en_mano": "fecha de entrega",
+  "carta_certificada": {
+   "valor": 2,
+   "unidad": "dias_corridos",
+   "desde": "envío"
+  },
+  "correo_electronico": "fecha de constancia de envío",
+  "excepcion": "los plazos con 'antes_de': 'vencimiento para COAR' se calculan desde ese vencimiento; si falta, se marca «Falta el vencimiento para COAR»"
+ },
  "plazos": [
   {
    "id": "CTAIMA",
@@ -154,7 +166,8 @@
     "unidad": "fijado_por_documento"
    },
    "base": "cl. 21.2.1 g",
-   "consecuencia": "3 UF por día"
+   "consecuencia": "3 UF por día",
+   "requiere_origen_mop": true
   },
   {
    "id": "MULTA_MOP",
@@ -166,7 +179,21 @@
     "antes_de": "vencimiento para COAR"
    },
    "base": "cl. 21.1.2",
-   "consecuencia": "Cobro y descuento"
+   "consecuencia": "Cobro y descuento",
+   "requiere_origen_mop": true
+  },
+  {
+   "id": "ORIGEN_MOP",
+   "gatillo": "Acto del MOP o del Inspector Fiscal transmitido por COAR (anotación en el libro de explotación, oficio o resolución)",
+   "comunica": "Registro con origen MOP y aviso a la Dirección",
+   "plazo": {
+    "valor": 0,
+    "unidad": "mismo_dia",
+    "desde": "comunicación de COAR"
+   },
+   "base": "Regla 22 de la Sala; cl. 9.3, 10, 13 y 21.1",
+   "consecuencia": "Sin trazabilidad para el traspaso back-to-back",
+   "interno": true
   },
   {
    "id": "ACCIDENTE",

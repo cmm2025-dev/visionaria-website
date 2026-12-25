@@ -96,9 +96,13 @@ export interface LibroFolio {
   fecha_efecto: string | null;
   eventos: LibroEvento[];
   documentos: LibroDocumento[];
+  /** A MOP or Inspector Fiscal act that reached us through COAR (handoff v6, ES-002 §3.2). */
+  origen_mop?: OrigenMop | null;
   /** The field record (hecho or instruction, E2.5) that opened the folio. */
   registro?: LibroRegistro | null;
 }
+
+export interface OrigenMop { tipo: string; numero: string | null; fecha_acto: string; fecha_comunicacion_coar: string; medio: string; copia: string; efecto: string }
 
 export interface LibroRegistro {
   id: string;
@@ -114,7 +118,8 @@ export interface LibroSolicitud { id: string; accion: string | null; por: string
 
 export interface LibroMeta {
   temas: string[];
-  plazos: { id: string; comunica: string | null; gatillo: string | null; base: string | null; unidad: string }[];
+  plazos: { id: string; comunica: string | null; gatillo: string | null; base: string | null; unidad: string; antes_de?: string | null; requiere_origen_mop?: boolean; interno?: boolean }[];
+  origen_mop?: { tipos: string[]; medios: string[]; copia: string[] };
   estados: Record<'entrante' | 'saliente' | 'interno', string[]>;
   direccion: string[];
   administrador: string[];

@@ -453,6 +453,7 @@ async function paginaComunicaciones() {
       folio({ folio: 'CAR-CL-0001', asunto: '[SCCA 04-DS150][Costa Arauco][CL][Seguros] Entrega de pólizas · CAR-CL-0001', limite: '2027-01-08', semaforo: 'rojo', habiles_restantes: 1, plazo: { id: 'POLIZAS', base: 'cl. 19.2' } }),
       folio({ folio: 'COAR-GGCA-072/26', sentido: 'entrante', tema: 'Otro', asunto: '[SCCA 04-DS150][Costa Arauco][CL][Otro] Suscripción del contrato · autorización de subcontratistas', estado: 'Recibida',
         remitente: 'persona@costarauco.cl', revisar: true, fecha_efecto: '2026-12-24T14:41:11+00:00', origen: 'correspondencia',
+        origen_mop: { tipo: 'Oficio', numero: 'ORD-123', fecha_acto: '2026-12-20', fecha_comunicacion_coar: '2026-12-24', medio: 'Carta certificada', copia: 'Sin copia', efecto: '2026-12-26' },
         documentos: [{ nombre: 'correo.msg', sha256: 'a'.repeat(64), ruta: '/CAR/Entrada/Correspondencia/correo.msg', bytes: 538112, registrado_en: '2027-01-05T15:00:00Z' }] }),
       folio({ folio: 'CAR-INT-0002', sentido: 'interno', tipo: 'INT', tema: 'Energía', asunto: '[SCCA 04-DS150][Costa Arauco][INT][Energía] Hecho: Falla energética en R160-05 · CAR-INT-0002',
         estado: 'Registrada', limite: '2027-01-12', semaforo: 'amarillo', habiles_restantes: 3, origen: 'hecho',
@@ -464,7 +465,8 @@ async function paginaComunicaciones() {
     meta: { temas: ['Contrato', 'Seguros', 'Subcontratos', 'Clima', 'Otro'], plazos: [{ id: 'POLIZAS', comunica: 'Pólizas definitivas', gatillo: 'Suscripción', base: 'cl. 19.2', unidad: 'dias_habiles' }],
       estados: { saliente: ['Borrador', 'Revisión técnica', 'Aprobación de la Dirección', 'Firma del Administrador', 'Enviada', 'Acuse', 'Respondida o cerrada'],
         entrante: ['Recibida', 'Respondida o cerrada'], interno: ['Registrada', 'Respondida o cerrada'] },
-      direccion: ['otra.persona@visionaria.cl'], administrador: [U.gcar], hoy: '2027-01-07' },
+      direccion: ['otra.persona@visionaria.cl'], administrador: [U.gcar], hoy: '2027-01-07',
+      origen_mop: { tipos: ['Anotación en el libro de explotación', 'Oficio', 'Resolución', 'Otro'], medios: ['En mano', 'Carta certificada', 'Correo electrónico'], copia: ['Adjunta', 'Sin copia'] } },
   };
   const enviadas = [];
   await ctx.route('**/api/intranet/proyectos/costa-arauco/comunicaciones', async route => {
@@ -498,15 +500,22 @@ async function paginaComunicaciones() {
   ver('la ficha de un hecho muestra lo registrado en terreno', (await page.textContent('body')).includes('Hecho registrado en terreno') && (await page.textContent('body')).includes('Corte de la distribuidora'));
   await page.click('tbody tr:nth-child(3)');
   ver('una entrante sin codificación se marca para revisar', (await page.textContent('body')).includes('debe revisar su tipo y su tema'));
+  ver('el origen MOP muestra las dos fechas y la falta de copia', (await page.textContent('body')).includes('comunicado por COAR el 24-12-2026') && (await page.textContent('body')).includes('Sin copia: el Administrador la pide a COAR'));
   ver('el documento abre por el servidor (raíz por id)', (await page.getAttribute('a[href*="/foto?ruta="]', 'href'))?.includes(encodeURIComponent('/CAR/Entrada/Correspondencia/correo.msg')));
   await page.click('text=Registrar comunicación');
   await page.selectOption('form select >> nth=0', 'entrante');
   await page.fill('input[placeholder="GGCA-072/26"]', 'GGCA-080/27');
   await page.selectOption('form select >> nth=2', 'Contrato');
+  await page.check('text=Transmite un acto del MOP');
+  await page.fill('input[placeholder="Folio de la anotación u oficio"]', 'ANOT-45');
+  const fechasMop = page.locator('fieldset:has(legend:text("Origen MOP")) input[type=date]');
+  await fechasMop.nth(0).fill('2027-01-04');
+  await fechasMop.nth(1).fill('2027-01-06');
   await page.click('text=Enviar al libro');
   await page.waitForTimeout(500);
   ver('el alta envía sentido, tipo, tema y número de COAR', enviadas[1]?.accion === 'registrar' && enviadas[1].datos.sentido === 'entrante' && enviadas[1].datos.tipo === 'CL'
     && enviadas[1].datos.tema === 'Contrato' && enviadas[1].datos.folio_coar === 'GGCA-080/27', JSON.stringify(enviadas[1]));
+  ver('con su origen MOP', JSON.stringify(enviadas[1]?.datos.origen_mop) === JSON.stringify({ tipo: 'Anotación en el libro de explotación', numero: 'ANOT-45', fecha_acto: '2027-01-04', fecha_comunicacion_coar: '2027-01-06', medio: 'En mano', copia: 'Sin copia' }), JSON.stringify(enviadas[1]?.datos));
   ver('sin errores de JavaScript en la página', errores.length === 0, errores.join(' | '));
   await page.screenshot({ path: process.env.CAPTURA_COMUNICACIONES ?? '/dev/null', fullPage: true }).catch(() => {});
   await browser.close();

@@ -76,6 +76,18 @@ export function cuerpoSolicitud(entrada: Record<string, unknown>): Record<string
       if (!FECHA.test(fecha) && !FECHA_HORA.test(fecha)) throw new Error('La fecha del documento no es válida.');
       datos.fecha_documento = fecha;
     }
+    const o = d.origen_mop as Record<string, unknown> | undefined;
+    if (o && Object.keys(o).length) {
+      if (d.sentido !== 'entrante' || d.tipo !== 'CL') throw new Error('El origen MOP va solo en entrantes de COAR.');
+      const origen: Record<string, unknown> = {
+        tipo: texto(o.tipo, 'tipo de acto', 60, true), numero: texto(o.numero, 'número del acto', 60, true),
+        fecha_acto: texto(o.fecha_acto, 'fecha del acto', 10, true), fecha_comunicacion_coar: texto(o.fecha_comunicacion_coar, 'fecha de la comunicación de COAR', 10, true),
+        medio: texto(o.medio, 'medio de la comunicación de COAR', 40, true), copia: texto(o.copia, 'copia del acto', 20),
+      };
+      if (!FECHA.test(String(origen.fecha_acto)) || !FECHA.test(String(origen.fecha_comunicacion_coar))) throw new Error('Origen MOP: las fechas no son válidas.');
+      for (const k of Object.keys(origen)) if (origen[k] === undefined) delete origen[k];
+      datos.origen_mop = origen;
+    }
     const p = d.plazo as Record<string, unknown> | undefined;
     if (p && (p.id || p.limite)) {
       if (p.id) {
