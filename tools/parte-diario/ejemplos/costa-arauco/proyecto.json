@@ -25,6 +25,10 @@
     "personal": [
       "cmejias@visionaria.cl",
       "iandaur@visionaria.cl"
+    ],
+    "sso": [
+      "cmejias@visionaria.cl",
+      "iandaur@visionaria.cl"
     ]
   },
   "feriados": [
@@ -195,5 +199,8 @@
         "desde": "2026-12-24"
       }
     ]
+  },
+  "sso": {
+    "cola": "/CAR/Nucleo/Colas/SSO"
   }
 }

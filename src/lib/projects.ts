@@ -143,6 +143,11 @@ export interface EvidenciasConfig {
    */
   personal?: { estado: string; colaAsistencia: string };
   /**
+   * Prevención e incidentes (Costa Arauco, ES-002 §5): the «Incidente» button (every account of the app, external ones
+   * included), the daily talk with signatures and the checklists. Folders relative to the root (by id).
+   */
+  sso?: { cola: string; carpeta: string; tipos: string[]; verificaciones: Record<string, string[]> };
+  /**
    * No phone ever holds a Dropbox credential: every upload, staff included, goes through a one-file link the server
    * issues after checking the role, company and zone (Costa Arauco, CAR-01-ES-003 rule 13). The token route refuses.
    */
@@ -300,6 +305,13 @@ export const PROJECTS: Project[] = [
         roles: ['gestion'],
       },
       {
+        id: 'prevencion',
+        title: 'Prevención',
+        description: 'Incidentes, medidas, investigación y cierre; charlas y verificaciones de la faena.',
+        href: '/intranet/proyectos/costa-arauco/prevencion',
+        roles: ['gestion', 'personas'],
+      },
+      {
         id: 'panel',
         title: 'Panel del proyecto',
         description: 'Avance por etapa y por frente, teléfonos con registros sin enviar y filas por corregir.',
@@ -328,6 +340,23 @@ export const PROJECTS: Project[] = [
       // account cannot reach them either; this is the second lock.
       rutasProhibidas: ['/Proyectos/2026-Sala_CostaArauco', '/Proyectos/2026-CAR_OPERACIONES'],
       soloEnlaces: true,
+      // The same queue as «sso» in the service's proyecto.json; types and permits from listas.json of the handoff. The
+      // checklist items are a proposal for Prevención to confirm.
+      sso: {
+        cola: 'Nucleo/Colas/SSO',
+        carpeta: 'Nucleo/SSO',
+        tipos: ['Accidente fatal o grave', 'Accidente con tiempo perdido', 'Accidente sin tiempo perdido', 'Incidente o casi accidente',
+          'Evento con usuarios de la vía', 'Daño a instalaciones de COAR o de terceros', 'Evento ambiental', 'Condición insegura'],
+        verificaciones: {
+          EPP: ['Casco', 'Ropa de alta visibilidad', 'Zapatos de seguridad', 'Guantes', 'Lentes de seguridad', 'Protección auditiva'],
+          'Trabajo en altura': ['Procedimiento y evaluación de riesgos con visto bueno de COAR', 'Autorización de Trabajo en Ruta vigente', 'Personal habilitado para altura', 'Arnés y línea de vida', 'Punto de anclaje verificado', 'Área señalizada y segregada'],
+          'Trabajo eléctrico con bloqueo y etiquetado': ['Procedimiento y evaluación de riesgos con visto bueno de COAR', 'Personal con licencia SEC', 'Bloqueo y etiquetado', 'Verificación de ausencia de tensión', 'Distancia a media tensión'],
+          Excavación: ['Autorización del movimiento de tierra (Reglamento 8.11)', 'Servicios enterrados identificados', 'Excavación protegida y señalizada', 'Acopio fuera del borde'],
+          'Izaje con camión pluma': ['Certificación de la pluma vigente', 'Operador habilitado', 'Área de izaje despejada', 'Señalero o banderillero'],
+          'Espacio confinado': ['Permiso de ingreso', 'Medición de atmósfera', 'Vigía en el exterior', 'Rescate disponible'],
+          'Trabajo nocturno': ['Iluminación de la faena', 'Ropa reflectante', 'Balizas y señalización luminosa'],
+        },
+      },
       // The same files as «personal» in the service's proyecto.json.
       personal: { estado: 'Nucleo/Estado/habilitados.json', colaAsistencia: 'Nucleo/Colas/Asistencia' },
       // The same queue and types as «hechos» in the service's proyecto.json.

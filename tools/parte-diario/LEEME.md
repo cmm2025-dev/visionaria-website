@@ -242,3 +242,18 @@ autorizadas con su alcance) y el rol `destinatarios.personal`:
 - Registra la asistencia que deja la app: solo habilitados de la empresa y la zona del registro.
 - Entre el primer y el tercer día hábil del mes, cruza la asistencia del mes anterior con el F-30-1 de cada empresa
   (`<empresa>_F30-1_<AAAA-MM>.xlsx` con columnas empresa e id, sin RUT) y avisa las diferencias.
+
+## Prevención e incidentes (Costa Arauco)
+
+Con el bloque `sso` de `proyecto.json` (cola, carpeta, tipos de evento con su plazo del contrato, listas de EPP y
+permisos) y el rol `destinatarios.sso`:
+
+- Lee la cola `Nucleo/Colas/SSO/` que deja la app: incidentes, charlas diarias con firma y verificaciones de EPP o
+  permisos. Rechaza la charla con alguien no habilitado o de otra empresa, y la verificación con un «no cumple» sin
+  observación.
+- Un incidente abre un folio CL en Borrador (tema «Incidente», plazo ACCIDENTE o CONDICION_PELIGROSA), fija el informe a
+  48 horas y avisa al instante por correo interno. El aviso a COAR lo envía la persona; el sistema nunca.
+- Medidas, verificación, investigación y cierre llegan como solicitudes firmadas desde la página «Prevención» de la
+  Intranet. Un evento no se cierra sin investigación ni con medidas sin verificar.
+- Avisa una vez las medidas y los informes vencidos, y los «no cumple».
+- No guarda datos de salud, RUT ni rostros de usuarios de la vía.

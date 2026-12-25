@@ -172,6 +172,22 @@ async function http() {
   ver('ni en otra zona', (await subida(U.externo, asistencia('R160', 'Dictek'))).status === 403);
   ver('terreno CAR registra la de cualquier empresa', pasaAutorizacion((await subida(U.tcar, asistencia('R160', 'Santander-Import'))).status));
 
+  console.log('Prevención e incidentes (E4)');
+  ver('el externo recibe la cola de prevención (botón «Incidente»)', cfgPx.ssoQueue === `${RAIZ_CAR}/Nucleo/Colas/SSO` && cfgPx.ssoFolder === `${RAIZ_CAR}/Nucleo/SSO`, JSON.stringify(cfgPx));
+  const regSso = `${RAIZ_CAR}/Nucleo/Colas/SSO/_PILOTO/0123abcd-0000-4000-8000-00000000000a.json`;
+  const fotoSso = `${RAIZ_CAR}/Nucleo/SSO/_PILOTO/2027-04/0123abcd-0000-4000-8000-00000000000a/PREV-0123abcd-1.jpg`;
+  ver('el externo envía un incidente y su foto', pasaAutorizacion((await subida(U.externo, regSso)).status) && pasaAutorizacion((await subida(U.externo, fotoSso)).status));
+  ver('terreno CAR también', pasaAutorizacion((await subida(U.tcar, regSso)).status));
+  ver('una ruta de prevención fuera de forma, no', (await subida(U.externo, `${RAIZ_CAR}/Nucleo/SSO/_PILOTO/x/y/z/a.jpg`)).status === 403);
+  const prev = '/api/intranet/proyectos/costa-arauco/prevencion';
+  ver('gestión CAR abre «Prevención»', (await pedir(U.gcar, prev)).status === 200);
+  ver('terreno CAR y el externo no', (await pedir(U.tcar, prev)).status === 403 && (await pedir(U.externo, prev)).status === 403);
+  ver('sin sesión, no', (await pedir(null, prev)).status === 401);
+  ver('DPR no tiene «Prevención»', (await pedir(U.gdpr, '/api/intranet/proyectos/dpr-antofagasta/prevencion')).status === 404);
+  ver('una acción del libro no entra por «Prevención»', (await pedir(U.gcar, prev, { metodo: 'POST', cuerpo: { accion: 'nota', folio: 'CAR-CL-0001', texto: 'x' } })).status === 400);
+  ver('una medida válida va a la cola (aquí sin Dropbox: 503)', (await pedir(U.gcar, prev, { metodo: 'POST', cuerpo: { accion: 'sso_medida', evento: 'sso-inc-0001', descripcion: 'Amarrar', responsable: 'Supervisor', plazo: '2027-04-10' } })).status === 503);
+  ver('el externo no envía medidas', (await pedir(U.externo, prev, { metodo: 'POST', cuerpo: { accion: 'sso_cerrar', evento: 'x' } })).status === 403);
+
   console.log('Raíz por identificador (CAR)');
   const cfgT = (await pedir(U.tcar, '/api/evidencias/p/costa-arauco/config')).json ?? {};
   ver('la raíz es la etiqueta /CAR', cfgT.root === RAIZ_CAR, cfgT.root);
@@ -367,6 +383,7 @@ async function navegador() {
   ver('el externo solo ve su frente', JSON.stringify((await leer()).zonas) === '["CPD"]');
   ver('el externo no ve «Hechos e instrucciones»', !(await page.isVisible('nav [data-view="hechos"]')));
   ver('el externo ve «Personal»', await page.isVisible('nav [data-view="personal"]'));
+  ver('el externo ve «Incidente»', await page.isVisible('nav [data-view="sso"]'));
   await page.selectOption('#point', 'CPD-CHI');
   await page.selectOption('#activity', 'Montaje');
   await page.selectOption('#executor', 'Dictek');
@@ -448,6 +465,88 @@ async function hojaTomas() {
   await page.selectOption('#executor', 'Dictek');
   await agregar('E02-2', 2);
   ver('«Una por lector» admite varias capturas', (await page.$$('[data-proto-remove^="E02-2|"]')).length === 2);
+  await browser.close();
+}
+
+// Prevention in the app: incident, daily talk with signatures from the enabled list, checklist.
+async function pantallaPrevencion() {
+  console.log('Pantalla «Incidente · Prevención» (E4)');
+  const ejecutable = process.env.CHROMIUM_PATH ?? (existsSync('/opt/pw-browsers/chromium') ? '/opt/pw-browsers/chromium' : undefined);
+  const browser = await chromium.launch(ejecutable ? { executablePath: ejecutable } : {});
+  const ctx = await browser.newContext({ serviceWorkers: 'block' });
+  const page = await ctx.newPage();
+  const errores = [];
+  page.on('pageerror', e => errores.push(e.message));
+  page.on('dialog', d => d.accept());
+  await ctx.addCookies([{ name: 'visionaria_intranet_session', value: cookie(U.externo), domain: 'localhost', path: '/' }]);
+  await page.goto(BASE + '/api/evidencias/p/costa-arauco/app', { waitUntil: 'networkidle' });
+  await page.evaluate(() => localStorage.setItem('visionaria-personal-lista-v1-costa-arauco', JSON.stringify({ trabajadores: [
+    { id: 'D-1', nombre: 'Ana Prueba', empresa: 'Dictek', cargo: 'Liniero', zonas: ['CPD'], tareas: [], vigente_hasta: '2027-06-30', estado: 'Habilitado', motivo: null },
+    { id: 'D-2', nombre: 'Beto Prueba', empresa: 'Dictek', cargo: 'Liniero', zonas: ['CPD'], tareas: [], vigente_hasta: '2027-06-30', estado: 'Bloqueado', motivo: null }],
+    vehiculos: [], empresas: ['Dictek'], calculado: '2027-01-05' })));
+  await page.reload({ waitUntil: 'networkidle' });
+  await page.waitForTimeout(1500);
+  await page.click('nav [data-view="sso"]');
+  await page.selectOption('#so-tipo', 'Incidente o casi accidente');
+  await page.fill('#so-descripcion', 'Cae una herramienta');
+  await page.click('#so-guardar');
+  await page.waitForTimeout(1500);
+  ver('el incidente queda en el teléfono, pendiente (sin Dropbox aquí)', (await page.textContent('#sso-mios')).includes('Incidente o casi accidente') && (await page.textContent('#sso-mios')).includes('Pendiente de envío'));
+  await page.click('.sso-tabs label:nth-child(2)');
+  ver('la charla ofrece solo habilitados de su empresa', (await page.textContent('#so-asistentes')).includes('Ana Prueba') && !(await page.textContent('#so-asistentes')).includes('Beto Prueba'));
+  await page.click('[data-firmar="D-1"]');
+  const caja = await page.locator('#so-canvas').boundingBox();
+  await page.mouse.move(caja.x + 20, caja.y + 40); await page.mouse.down();
+  for (let i = 1; i <= 12; i++) await page.mouse.move(caja.x + 20 + i * 20, caja.y + 40 + (i % 2) * 30);
+  await page.mouse.up();
+  await page.click('#so-firma-listo');
+  await page.waitForTimeout(300);
+  ver('la firma queda registrada', (await page.textContent('#so-asistentes')).includes('✓ Firmó'));
+  await page.fill('#so-tema', 'Trabajo en altura');
+  await page.click('#so-guardar');
+  await page.waitForTimeout(1500);
+  ver('la charla queda en el teléfono', (await page.textContent('#sso-mios')).includes('Charla: Trabajo en altura (1)'));
+  await page.click('.sso-tabs label:nth-child(3)');
+  await page.selectOption('[data-item="0"]', 'no_cumple');
+  await page.click('#so-guardar');
+  await page.waitForTimeout(500);
+  ver('lo que no cumple pide su observación', ((await page.textContent('#so-error')) ?? '').includes('observación'));
+  ver('sin errores de JavaScript', errores.length === 0, errores.join(' | '));
+  await browser.close();
+}
+
+// The «Prevención» page with a sample event: measures, investigation, closing only with everything verified.
+async function paginaPrevencion() {
+  console.log('Página «Prevención» (E4)');
+  const ejecutable = process.env.CHROMIUM_PATH ?? (existsSync('/opt/pw-browsers/chromium') ? '/opt/pw-browsers/chromium' : undefined);
+  const browser = await chromium.launch(ejecutable ? { executablePath: ejecutable } : {});
+  const ctx = await browser.newContext();
+  const enviadas = [];
+  await ctx.route('**/api/intranet/proyectos/costa-arauco/prevencion', async route => {
+    if (route.request().method() === 'POST') { enviadas.push(JSON.parse(route.request().postData())); return route.fulfill({ json: { ok: true, id: 'x' } }); }
+    return route.fulfill({ json: { proyecto: 'Costa Arauco', generado: '2027-04-12T12:00:00Z', solicitudes: [], sso: {
+      dias_sin_accidentes: 7, abiertos: 1, medidas_vencidas: 1, charlas_mes: 3, verificaciones_mes: 4, no_cumple_mes: 1, hoy: '2027-04-12', tipos: [], permisos: [],
+      eventos: [{ id: 'sso-inc-0002', tipo: 'Accidente sin tiempo perdido', momento: '2027-04-05T13:30:00Z', zona: 'R160', ubicacion: 'R160-05', descripcion: 'Golpe en la mano',
+        testigos: 'Jefe de cuadrilla, Dictek', usuarios_via: false, empresa: 'Dictek', registrado_por: U.tcar, folio: 'CAR-CL-0007', informe_limite: '2027-04-07T13:30:00Z',
+        archivos: [{ nombre: 'PREV-1.jpg', ruta: '/CAR/Nucleo/SSO/2027-04/sso-inc-0002/PREV-1.jpg' }],
+        medidas: [{ medida: 'M-abc12345', descripcion: 'Amarrar herramientas', responsable: 'Supervisor', plazo: '2027-04-10', verificada: false, vencida: true }],
+        medidas_pendientes: ['M-abc12345'], investigado: true, cerrado: false, acciones: [] }] } } });
+  });
+  const page = await ctx.newPage();
+  const errores = [];
+  page.on('pageerror', e => errores.push(e.message));
+  await ctx.addCookies([{ name: 'visionaria_intranet_session', value: cookie(U.gcar), domain: 'localhost', path: '/' }]);
+  await page.goto(BASE + '/es/intranet/proyectos/costa-arauco/prevencion', { waitUntil: 'networkidle' });
+  await page.waitForTimeout(1000);
+  const texto = await page.textContent('body');
+  ver('muestra días sin accidentes, abiertos y medidas vencidas', texto.includes('Días sin accidentes') && texto.includes('Medidas vencidas') && texto.includes('Golpe en la mano'));
+  ver('el aviso a COAR enlaza su folio', texto.includes('Aviso a COAR: CAR-CL-0007'));
+  ver('no se puede cerrar con medidas sin verificar', await page.isDisabled('text=Cerrar evento') && texto.includes('Faltan medidas por verificar: M-abc12345'));
+  await page.fill('input[placeholder="Cómo se verificó"]', 'Revisado en terreno');
+  await page.click('text=Verificar');
+  await page.waitForTimeout(400);
+  ver('verificar una medida envía la solicitud', JSON.stringify(enviadas[0]) === JSON.stringify({ accion: 'sso_verificar', medida: 'M-abc12345', evidencia: 'Revisado en terreno' }), JSON.stringify(enviadas[0]));
+  ver('sin errores de JavaScript', errores.length === 0, errores.join(' | '));
   await browser.close();
 }
 
@@ -617,7 +716,7 @@ async function conSitio(entorno, pruebas) {
   }
 }
 try {
-  await conSitio(env, async () => { await http(); await navegador(); await hojaTomas(); await pantallaPersonal(); await paginaComunicaciones(); });
+  await conSitio(env, async () => { await http(); await navegador(); await hojaTomas(); await pantallaPersonal(); await pantallaPrevencion(); await paginaPrevencion(); await paginaComunicaciones(); });
   const sinIdEnv = { ...env };
   delete sinIdEnv.PROYECTO_CAR_DROPBOX_ID;
   await conSitio(sinIdEnv, sinId);

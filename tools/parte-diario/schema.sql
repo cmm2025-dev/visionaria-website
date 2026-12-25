@@ -356,6 +356,60 @@ CREATE TABLE IF NOT EXISTS personal_avisos (
   detalle         jsonb,
   enviado_en      timestamptz NOT NULL DEFAULT clock_timestamp()
 );
+-- Prevención e incidentes (E4): eventos, charlas y verificaciones de la app; medidas, investigación y cierre de la
+-- Intranet; avisos. Todo de solo agregar.
+CREATE TABLE IF NOT EXISTS eventos_sso (
+  id              text PRIMARY KEY,
+  tipo            text NOT NULL,
+  datos           jsonb NOT NULL,
+  folio           text REFERENCES comunicaciones (folio),   -- el aviso a COAR preparado en el libro
+  registrado_por  text NOT NULL,
+  momento         timestamptz NOT NULL,
+  informe_limite  timestamptz NOT NULL,                       -- 48 horas para el informe de investigación (PP09-F01)
+  recibido_en     timestamptz NOT NULL DEFAULT clock_timestamp(),
+  huella          text NOT NULL
+);
+CREATE TABLE IF NOT EXISTS sso_acciones (
+  id              bigserial PRIMARY KEY,
+  evento_id       text NOT NULL REFERENCES eventos_sso (id),
+  clase           text NOT NULL CHECK (clase IN ('medida', 'verificacion', 'investigacion', 'cierre')),
+  detalle         jsonb NOT NULL,
+  por             text NOT NULL,
+  solicitud_id    text UNIQUE,
+  registrado_en   timestamptz NOT NULL DEFAULT clock_timestamp()
+);
+CREATE OR REPLACE VIEW medidas AS
+  SELECT m.evento_id, m.detalle->>'medida' AS medida, m.detalle->>'descripcion' AS descripcion, m.detalle->>'responsable' AS responsable,
+         (m.detalle->>'plazo')::date AS plazo, v.registrado_en AS verificada_en
+  FROM sso_acciones m LEFT JOIN sso_acciones v ON v.clase = 'verificacion' AND v.detalle->>'medida' = m.detalle->>'medida'
+  WHERE m.clase = 'medida';
+CREATE TABLE IF NOT EXISTS charlas (
+  id              text PRIMARY KEY,
+  datos           jsonb NOT NULL,
+  empresa         text NOT NULL,
+  zona            text NOT NULL,
+  momento         timestamptz NOT NULL,
+  asistentes      jsonb NOT NULL,              -- ids internos de la lista de habilitados, cada uno con su firma
+  registrado_por  text NOT NULL,
+  recibido_en     timestamptz NOT NULL DEFAULT clock_timestamp(),
+  huella          text NOT NULL
+);
+CREATE TABLE IF NOT EXISTS permisos (
+  id              text PRIMARY KEY,
+  tipo            text NOT NULL,               -- EPP o el permiso de trabajo crítico
+  datos           jsonb NOT NULL,
+  zona            text NOT NULL,
+  momento         timestamptz NOT NULL,
+  cumple          boolean NOT NULL,
+  registrado_por  text NOT NULL,
+  recibido_en     timestamptz NOT NULL DEFAULT clock_timestamp(),
+  huella          text NOT NULL
+);
+CREATE TABLE IF NOT EXISTS sso_avisos (
+  clave           text PRIMARY KEY,
+  resultado       text,
+  enviado_en      timestamptz NOT NULL DEFAULT clock_timestamp()
+);
 CREATE OR REPLACE FUNCTION com_solo_agregar() RETURNS trigger LANGUAGE plpgsql AS $$
 BEGIN
   RAISE EXCEPTION 'El libro de comunicaciones es de solo agregar: % en % no está permitido.', TG_OP, TG_TABLE_NAME;
@@ -386,6 +440,14 @@ DROP TRIGGER IF EXISTS asistencias_solo_agregar ON asistencias;
 CREATE TRIGGER asistencias_solo_agregar BEFORE UPDATE OR DELETE ON asistencias FOR EACH ROW EXECUTE FUNCTION com_solo_agregar();
 DROP TRIGGER IF EXISTS personal_versiones_solo_agregar ON personal_versiones;
 CREATE TRIGGER personal_versiones_solo_agregar BEFORE UPDATE OR DELETE ON personal_versiones FOR EACH ROW EXECUTE FUNCTION com_solo_agregar();
+DROP TRIGGER IF EXISTS eventos_sso_solo_agregar ON eventos_sso;
+CREATE TRIGGER eventos_sso_solo_agregar BEFORE UPDATE OR DELETE ON eventos_sso FOR EACH ROW EXECUTE FUNCTION com_solo_agregar();
+DROP TRIGGER IF EXISTS sso_acciones_solo_agregar ON sso_acciones;
+CREATE TRIGGER sso_acciones_solo_agregar BEFORE UPDATE OR DELETE ON sso_acciones FOR EACH ROW EXECUTE FUNCTION com_solo_agregar();
+DROP TRIGGER IF EXISTS charlas_solo_agregar ON charlas;
+CREATE TRIGGER charlas_solo_agregar BEFORE UPDATE OR DELETE ON charlas FOR EACH ROW EXECUTE FUNCTION com_solo_agregar();
+DROP TRIGGER IF EXISTS permisos_solo_agregar ON permisos;
+CREATE TRIGGER permisos_solo_agregar BEFORE UPDATE OR DELETE ON permisos FOR EACH ROW EXECUTE FUNCTION com_solo_agregar();
 DROP TRIGGER IF EXISTS comunicaciones_sin_truncar ON comunicaciones;
 CREATE TRIGGER comunicaciones_sin_truncar BEFORE TRUNCATE ON comunicaciones FOR EACH STATEMENT EXECUTE FUNCTION com_solo_agregar();
 DROP TRIGGER IF EXISTS com_eventos_sin_truncar ON com_eventos;

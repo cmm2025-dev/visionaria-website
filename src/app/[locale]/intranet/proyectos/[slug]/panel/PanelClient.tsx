@@ -3,7 +3,7 @@
 import { useEffect, useMemo, useState, type FocusEvent, type PointerEvent, type ReactNode } from 'react';
 import Link from 'next/link';
 import { ArrowLeft, AlertTriangle, CheckCircle2, ExternalLink, Table2, BarChart3 } from 'lucide-react';
-import type { PanelPersonal, PanelRegistro, PanelSnapshot } from '@/lib/panelStore';
+import type { PanelPersonal, PanelRegistro, PanelSnapshot, PanelSso } from '@/lib/panelStore';
 import type { Latido } from '@/lib/latidos';
 import type { ResumenLibroPanel } from '@/lib/libroPanel';
 
@@ -512,6 +512,7 @@ export default function PanelClient({ locale, slug, nombre, comunas, etapas: ETA
       </div>
 
       {libro && <PlazosPanel libro={libro} href={`${proyecto}/comunicaciones`} card={card} cardStyle={cardStyle} />}
+      {snapshot.sso && <SsoPanel s={snapshot.sso} href={`${proyecto}/prevencion`} card={card} cardStyle={cardStyle} />}
       {snapshot.personal && <PersonalPanel p={snapshot.personal} card={card} cardStyle={cardStyle} />}
 
       {tip && (
@@ -651,6 +652,33 @@ function PersonalPanel({ p, card, cardStyle }: { p: PanelPersonal; card: string;
             ? <span style={{ color: CRITICAL }}>{[...Object.entries(p.f30.faltan).map(([e, n]) => `${e}: ${n} en faena sin aparecer`), ...p.f30.sin_lista.map(e => `${e}: falta la lista`)].join(' · ')}</span>
             : <span style={{ color: GOOD }}>sin diferencias</span>}</p>
         )}
+      </div>
+    </div>
+  );
+}
+
+// E4: days without accidents, open events and overdue measures; the events themselves are in «Prevención».
+function SsoPanel({ s, href, card, cardStyle }: { s: PanelSso; href: string; card: string; cardStyle: Record<string, string> }) {
+  const datos: [string, string | number, string | undefined][] = [
+    ['Días sin accidentes', s.dias_sin_accidentes ?? 'Sin accidentes registrados', GOOD],
+    ['Eventos abiertos', s.abiertos, s.abiertos ? '#b7791f' : undefined],
+    ['Medidas vencidas', s.medidas_vencidas, s.medidas_vencidas ? CRITICAL : undefined],
+    ['Charlas del mes', s.charlas_mes, undefined],
+    ['Verificaciones del mes', s.no_cumple_mes ? `${s.verificaciones_mes} · ${s.no_cumple_mes} no cumplen` : s.verificaciones_mes, s.no_cumple_mes ? CRITICAL : undefined],
+  ];
+  return (
+    <div className={`${card} mt-6`} style={cardStyle}>
+      <div className="flex flex-wrap items-baseline justify-between gap-3 mb-4">
+        <h2 className="text-lg font-bold">Prevención e incidentes</h2>
+        <Link href={href} className="text-sm font-semibold" style={{ color: '#F09422' }}>Abrir Prevención</Link>
+      </div>
+      <div className="grid grid-cols-2 sm:grid-cols-5 gap-3">
+        {datos.map(([k, v, c]) => (
+          <div key={k} className="rounded-xl border p-3" style={{ borderColor: 'var(--border)' }}>
+            <p className="text-2xl font-extrabold" style={{ color: c }}>{v}</p>
+            <p className="text-xs text-slate-400">{k}</p>
+          </div>
+        ))}
       </div>
     </div>
   );

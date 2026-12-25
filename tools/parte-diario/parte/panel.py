@@ -63,6 +63,16 @@ def resumen(conn):
         p = None
     if p is not None:
         out['personal'] = p
+    # Prevención e incidentes (E4): eventos, medidas y cifras del mes, para «Prevención» de la Intranet y el panel.
+    from . import sso
+    try:
+        x = sso.resumen(conn)
+    except Exception:
+        conn.rollback()
+        log.exception('No se pudo armar el resumen de prevención; el resto se envía igual.')
+        x = None
+    if x is not None:
+        out['sso'] = x
     return out
 
 

@@ -138,6 +138,20 @@ export interface PanelSnapshot {
   libro?: PanelLibro;
   /** Enabled personnel (Costa Arauco, E3): counts only, by company and front, and the last F-30-1 check. */
   personal?: PanelPersonal | null;
+  /** Prevention and incidents (Costa Arauco, E4): events with their measures, and the month's figures. */
+  sso?: PanelSso | null;
+}
+
+export interface SsoMedida { medida: string; descripcion: string; responsable: string; plazo: string; verificada: boolean; vencida: boolean }
+export interface SsoEvento {
+  id: string; tipo: string; momento: string; zona: string | null; ubicacion: string | null; descripcion: string | null; testigos: string | null;
+  usuarios_via: boolean | null; empresa: string | null; registrado_por: string; folio: string | null; informe_limite: string;
+  archivos: { nombre: string; ruta: string }[]; medidas: SsoMedida[]; medidas_pendientes: string[]; investigado: boolean; cerrado: boolean;
+  acciones: { clase: string; detalle: Record<string, string>; por: string; registrado_en: string }[];
+}
+export interface PanelSso {
+  eventos: SsoEvento[]; dias_sin_accidentes: number | null; abiertos: number; medidas_vencidas: number;
+  charlas_mes: number; verificaciones_mes: number; no_cumple_mes: number; hoy: string; tipos: string[]; permisos: string[];
 }
 
 type Cuenta = { Habilitado: number; 'Por vencer': number; Bloqueado: number };
