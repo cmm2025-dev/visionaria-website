@@ -52,6 +52,12 @@ class Dbx:
         self.movidos.append(destino)
         self.archivos.pop(origen, None)
 
+    def metadata(self, ruta):
+        if ruta in self.archivos:
+            return {'.tag': 'file'}
+        from parte.dropbox import DropboxError
+        raise DropboxError(409, 'path/not_found/')
+
 
 class Servicio(base.Base):
     def sol(self, **s):

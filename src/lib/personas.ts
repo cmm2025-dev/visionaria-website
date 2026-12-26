@@ -1,5 +1,5 @@
 import { readFileSync } from 'fs';
-import { put, get } from '@vercel/blob';
+import { put, get, BlobNotFoundError } from '@vercel/blob';
 
 /**
  * «Personas del proyecto»: who works in a project beyond the staff env-var lists, with the minimum personal data the
@@ -59,21 +59,36 @@ function personasDePrueba(slug: string): Persona[] | null {
   }
 }
 
+// The last list read from the store, to ride out a short outage. The registry decides who is external: if it cannot be
+// read and there is no recent copy, the answer is an error (deny), never «nobody is registered» (which would treat an
+// external account with a company address as staff).
+const ultimas = new Map<string, { personas: Persona[]; leida: number }>();
+const TOLERANCIA_MS = 10 * 60_000;
+
 export async function getPersonas(slug: string): Promise<Persona[]> {
   const prueba = personasDePrueba(slug);
   if (prueba) return prueba;
   if (!process.env.BLOB_READ_WRITE_TOKEN) return SEMILLA[slug] ?? [];
   try {
     const res = await get(ruta(slug), { access: 'private', useCache: false });
-    if (res?.statusCode !== 200) return SEMILLA[slug] ?? [];
+    // Not there yet (nobody saved a list): the seed. Anything else that is not a list is a failure.
+    if (!res) return SEMILLA[slug] ?? [];
+    if (res.statusCode !== 200) throw new Error(`estado ${res.statusCode}`);
     const data = await new Response(res.stream).json();
-    return Array.isArray(data) ? data : SEMILLA[slug] ?? [];
-  } catch {
-    return SEMILLA[slug] ?? [];
+    if (!Array.isArray(data)) throw new Error('contenido no válido');
+    ultimas.set(slug, { personas: data, leida: Date.now() });
+    return data;
+  } catch (error) {
+    if (error instanceof BlobNotFoundError) return SEMILLA[slug] ?? [];
+    const previa = ultimas.get(slug);
+    if (previa && Date.now() - previa.leida < TOLERANCIA_MS) return previa.personas;
+    console.error(`personas ${slug}: no se pudo leer el registro (${error instanceof Error ? error.message : error}); se niega el acceso.`);
+    throw new Error('El registro de personas no está disponible.');
   }
 }
 
 export async function savePersonas(slug: string, personas: Persona[]): Promise<void> {
+  ultimas.delete(slug);
   await put(ruta(slug), JSON.stringify(personas), { access: 'private', contentType: 'application/json', allowOverwrite: true });
 }
 

@@ -25,7 +25,7 @@ import re
 
 from psycopg.types.json import Jsonb
 
-from . import comunicaciones, correo, plazos
+from . import comunicaciones, correo, plazos, seguro
 from .dropbox import DropboxError
 
 log = logging.getLogger('parte.senalizacion')
@@ -47,7 +47,7 @@ class SenalizacionError(ValueError):
 def config():
     p = correo.proyecto() or {}
     s = p.get('senalizacion') or {}
-    return {'cola': str(s.get('cola') or '').rstrip('/'), 'estado': str((p.get('entrada') or {}).get('estado') or s.get('estado') or '').rstrip('/'),
+    return {'cola': str(s.get('cola') or '').rstrip('/'), 'carpeta': str(s.get('carpeta') or '').rstrip('/'), 'estado': str((p.get('entrada') or {}).get('estado') or s.get('estado') or '').rstrip('/'),
             'zonas': list(s.get('zonas') or []), 'avisar_dias': sorted(int(x) for x in s.get('avisar_dias') or [3, 1]),
             'fotos_min': {**FOTOS_MIN, **(s.get('fotos_min') or {})},
             # Decisiones de la Dirección del 26-12-2026 (ES-002 §6.5): aviso por fotos sin GPS acumuladas y por carga diferida.
@@ -85,7 +85,11 @@ def _avisar(conn, clave, descripcion, texto, administrador=False):
             else:
                 resultado = correo.enviar(conn, 'INT', 'SEÑALIZACIÓN', para, texto, 'pss:' + clave)
         except Exception:
-            conn.rollback()
+            # Si la transacción quedó abortada, el registro en curso no se puede guardar: se deshace y se propaga, para que
+            # no quede como «registrado» algo que se perdió. Si no, solo falló el aviso (se reintenta) y el registro sigue.
+            if correo.transaccion_rota(conn):
+                conn.rollback()
+                raise
             log.exception('No se pudo enviar el aviso de señalización.')
             resultado = 'error'
     conn.execute('INSERT INTO pss_avisos (clave, resultado) VALUES (%s,%s) ON CONFLICT DO NOTHING', (clave, resultado))
@@ -206,7 +210,7 @@ def aplicar(conn, s, cfg=None):
 
 # --- Registros de terreno (app) -------------------------------------------------------------------------------------------
 
-def validar(r):
+def validar(r, carpeta=None):
     if not isinstance(r, dict) or r.get('version') != 1 or not isinstance(r.get('id'), str) or not ID.match(r['id']):
         raise SenalizacionError('Registro de señalización no reconocido.')
     if r.get('clase') not in CLASES:
@@ -220,6 +224,7 @@ def validar(r):
         raise SenalizacionError('Falta la versión del plan o la hora.')
     if not momento.tzinfo:
         momento = momento.replace(tzinfo=comunicaciones.CHILE)
+    seguro.momento_razonable(momento)
     items = []
     for i in r.get('items') or []:
         if not isinstance(i, dict) or i.get('estado') not in ('cumple', 'no_cumple', 'no_aplica'):
@@ -234,10 +239,15 @@ def validar(r):
     if r['clase'] == 'incidencia' and not observacion:
         raise SenalizacionError('Describe la incidencia.')
     archivos = []
+    if r.get('archivos') is not None and (not isinstance(r['archivos'], list) or len(r['archivos']) > 20):
+        raise SenalizacionError('Los archivos del registro no son válidos.')
+    if r.get('items') is not None and (not isinstance(r['items'], list) or len(r['items']) > 40):
+        raise SenalizacionError('La lista de verificación no es válida.')
     for a in r.get('archivos') or []:
-        if not isinstance(a, dict) or not ARCHIVO.match(str(a.get('nombre') or '')) or not str(a.get('ruta') or '').startswith('/'):
+        if not isinstance(a, dict) or not ARCHIVO.match(str(a.get('nombre') or '')):
             raise SenalizacionError('Un archivo del registro no es válido.')
-        archivos.append({'nombre': a['nombre'], 'ruta': a['ruta'], 'dropbox_id': a.get('dropbox_id')})
+        archivos.append({'nombre': a['nombre'], 'ruta': seguro.ruta_adjunto(a.get('ruta'), a['nombre'], carpeta),
+                         'dropbox_id': a['dropbox_id'] if isinstance(a.get('dropbox_id'), str) else None})
     gps = r.get('gps') if isinstance(r.get('gps'), dict) and r['gps'].get('lat') is not None else None
     por = str(r.get('registrado_por') or '').strip().lower()
     if '@' not in por:
@@ -247,8 +257,24 @@ def validar(r):
             'registrado_por': por, 'empresa': str(r.get('empresa') or '').strip()[:80] or None, 'piloto': bool(r.get('piloto'))}
 
 
-def registrar(conn, r, cfg=None):
-    """Guarda el registro de terreno y avisa lo que corresponda. No hace commit. Devuelve las observaciones."""
+def _existentes(dbx, archivos):
+    """Los adjuntos que de verdad están en Dropbox (un registro no habilita una faena con fotos que no existen)."""
+    if dbx is None:
+        return archivos
+    ok = []
+    for a in archivos:
+        try:
+            if dbx.metadata(a['ruta']).get('.tag') == 'file':
+                ok.append(a)
+        except DropboxError as e:
+            if not e.es('not_found'):
+                raise
+    return ok
+
+
+def registrar(conn, r, cfg=None, dbx=None):
+    """Guarda el registro de terreno y avisa lo que corresponda. No hace commit. Devuelve las observaciones.
+    dbx: si viene, las fotos que no existen en Dropbox no cuentan."""
     cfg = cfg or config()
     if conn.execute('SELECT 1 FROM pss_registros WHERE id=%s', (r['id'],)).fetchone():
         return None
@@ -258,6 +284,14 @@ def registrar(conn, r, cfg=None):
     if _cerrado(conn, r['plan']):
         raise SenalizacionError('El plan %s ya está cerrado.' % r['plan'])
     observaciones = []
+    if r['clase'] == 'retiro' and not conn.execute("SELECT 1 FROM pss_registros WHERE plan=%s AND clase='instalacion'", (r['plan'],)).fetchone():
+        # Un retiro cierra el plan para siempre: sin una instalación registrada no hay nada que retirar.
+        raise SenalizacionError('El plan %s no tiene una instalación registrada: no se puede retirar. Si la faena no se hizo, gestión lo cierra en la Intranet.' % r['plan'])
+    if r['clase'] in ('instalacion', 'retiro'):
+        presentes = _existentes(dbx, r['archivos'])
+        if len(presentes) < len(r['archivos']):
+            observaciones.append('%d foto(s) del registro no están en Dropbox.' % (len(r['archivos']) - len(presentes)))
+            r = {**r, 'archivos': presentes}
     if r['version_plan'] != v['version']:
         observaciones.append('Registrado con la versión %d del plan; la vigente es la %d.' % (r['version_plan'], v['version']))
     if r['clase'] in ('instalacion', 'retiro') and not r['gps']:
@@ -312,19 +346,34 @@ def ingestar(dbx, conn, cfg=None):
         for p in planes:
             sub = '%s/%s' % (carpeta, p['name'])
             for e in sorted((x for x in dbx.listar(sub) if x['.tag'] == 'file' and x['name'].lower().endswith('.json')), key=lambda x: x['name']):
-                datos, _ = dbx.descargar(e['path_display'])
                 motivo, resultado = None, {}
                 try:
-                    r = validar(json.loads(datos.decode('utf-8')))
+                    datos = seguro.descargar_json(dbx, e)
+                    r = validar(json.loads(datos.decode('utf-8')), cfg.get('carpeta'))
                     if r['plan'] != p['name']:
                         raise SenalizacionError('El registro no es del plan de su carpeta.')
-                    obs = registrar(conn, r, cfg)
+                    c = seguro.autor(dbx, datos, r['registrado_por'])
+                    # Una cuenta externa solo registra en los planes de su empresa (lo dice el servidor, no el teléfono).
+                    if c and c.get('externo'):
+                        r['empresa'] = c.get('empresa')
+                        v = _version_actual(conn, r['plan'])
+                        if v and v['datos'].get('empresa') != c.get('empresa'):
+                            raise SenalizacionError('El plan %s es de %s, no de %s.' % (r['plan'], v['datos'].get('empresa'), c.get('empresa')))
+                    obs = registrar(conn, r, cfg, dbx)
                     conn.commit()
                     resultado = {'estado': 'registrado', 'observaciones': obs or []}
                     n += 1
-                except (ValueError, UnicodeDecodeError) as err:
+                except (ValueError, UnicodeDecodeError, RecursionError) as err:
                     conn.rollback()
-                    motivo = str(err) if isinstance(err, SenalizacionError) else 'El archivo no es un JSON válido.'
+                    motivo = str(err) if isinstance(err, (SenalizacionError, seguro.RegistroInseguro)) else 'El archivo no es un JSON válido.'
+                except DropboxError:
+                    conn.rollback()
+                    raise                          # Dropbox no responde: se reintenta en el próximo ciclo
+                except Exception as err:       # un archivo que no se puede procesar no debe detener la cola para siempre
+                    conn.rollback()
+                    log.exception('%s no se pudo procesar.', e['name'])
+                    motivo = 'El registro no se pudo procesar (%s).' % type(err).__name__
+                if motivo:
                     resultado = {'estado': 'rechazado', 'motivo': motivo}
                     log.warning('Señalización: %s rechazado: %s', e['name'], motivo)
                     correo.avisar_falla(conn, 'SEÑALIZACIÓN', '%s no se registró: %s' % (e['name'], motivo))

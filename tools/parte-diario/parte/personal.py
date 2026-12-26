@@ -27,7 +27,7 @@ import re
 
 from psycopg.types.json import Jsonb
 
-from . import comunicaciones, correo, entrada
+from . import comunicaciones, correo, entrada, seguro
 from .dropbox import DropboxError
 
 log = logging.getLogger('parte.personal')
@@ -36,6 +36,7 @@ TAREAS = ['Trabajo en altura', 'Trabajo eléctrico (licencia SEC)', 'Operador de
 MOTIVOS = ['Documentación pendiente', 'Requisito vencido', 'Empresa no autorizada', 'Retirado del contrato']
 UMBRALES = (30, 15, 7)
 RUT = re.compile(r'^\d{1,2}\.?\d{3}\.?\d{3}-?[\dkK]$')
+RUT_EN_TEXTO = re.compile(r'\b\d{1,2}\.?\d{3}\.?\d{3}-[\dkK]\b')
 ID = re.compile(r'^[A-Za-z0-9][A-Za-z0-9._-]{1,30}$')
 PATENTE = re.compile(r'^[A-Z0-9]{4,8}(-[A-Z0-9]{1,2})?$')
 COLS_H = ['id', 'nombre', 'empresa', 'cargo', 'zonas', 'tareas_habilitadas', 'vigente_hasta', 'estado', 'motivo_bloqueo', 'actualizado']
@@ -111,6 +112,8 @@ def leer_lista(datos, cfg):
         nombre = entrada._texto(f['nombre'])
         if not nombre:
             raise PersonalError('Habilitados, fila %d: falta el nombre.' % n)
+        if RUT_EN_TEXTO.search(nombre) or RUT_EN_TEXTO.search(entrada._texto(f['cargo']) or ''):
+            raise PersonalError('Habilitados, fila %d: el nombre o el cargo traen un RUT; la lista publicada no lleva RUT.' % n)
         tareas = _lista(f['tareas_habilitadas'])
         malas = [t for t in tareas if t not in TAREAS]
         if malas:
@@ -299,28 +302,36 @@ def ingestar_asistencia(dbx, conn, cfg=None):
         raise
     for e in sorted((x for x in entradas if x['.tag'] == 'file' and x['name'].endswith('.json')
                      and '/procesados/' not in x['path_lower'] and '/rechazados/' not in x['path_lower']), key=lambda x: x['name']):
-        datos, _ = dbx.descargar(e['path_display'])
         motivo = None
         try:
+            datos = seguro.descargar_json(dbx, e)
             if not v:
                 raise PersonalError('Todavía no hay una lista de habilitados publicada.')
             r = validar_asistencia(json.loads(datos.decode('utf-8')), trab, None, cfg)
             # La carpeta dice de qué zona y empresa es (el servidor solo deja a un externo escribir en la suya).
-            partes = e['path_display'][len(cfg['cola']) + 1:].split('/')
+            partes = dbx.logica(e['path_display'])[len(cfg['cola']) + 1:].split('/')
             if partes and partes[0] == '_PILOTO':
                 partes = partes[1:]
             if len(partes) != 3 or partes[0] != r['zona'] or partes[1] != empresa_carpeta(r['empresa']):
                 raise PersonalError('El registro no corresponde a la carpeta de su zona y empresa.')
+            seguro.autor(dbx, datos, r['registrado_por'], r['empresa'])
             conn.execute('''INSERT INTO asistencias (id, empresa, zona, ubicacion, momento, trabajadores, registrado_por, gps, piloto, version_id)
                             VALUES (%s,%s,%s,%s,%s,%s,%s,%s,%s,%s) ON CONFLICT (id) DO NOTHING''',
                          (r['id'], r['empresa'], r['zona'], r['ubicacion'], r['momento'], Jsonb(r['trabajadores']), r['registrado_por'],
                           Jsonb(r['gps']) if r['gps'] else None, r['piloto'], v['id']))
             conn.commit()
             n += 1
-        except (ValueError, UnicodeDecodeError) as err:
+        except (ValueError, UnicodeDecodeError, RecursionError) as err:
             conn.rollback()
-            motivo = str(err) if isinstance(err, PersonalError) else 'El archivo no es un JSON válido.'
+            motivo = str(err) if isinstance(err, (PersonalError, seguro.RegistroInseguro)) else 'El archivo no es un JSON válido.'
             log.warning('Asistencia: %s rechazada: %s', e['name'], motivo)
+        except DropboxError:
+            conn.rollback()
+            raise
+        except Exception as err:           # un archivo que no se puede procesar no debe detener la cola para siempre
+            conn.rollback()
+            log.exception('Asistencia: %s no se pudo procesar.', e['name'])
+            motivo = 'El registro no se pudo procesar (%s).' % type(err).__name__
         carpeta = e['path_display'].rsplit('/', 1)[0]
         destino = 'rechazados' if motivo else 'procesados'
         if motivo:

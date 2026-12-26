@@ -71,7 +71,12 @@ def respaldar(dbx):
         log.info('Sin PARTE_RESPALDO_DROPBOX: no se respalda.')
         return
     nombre = 'parte_diario_%s.sql.gz' % datetime.datetime.now().strftime('%Y-%m-%d')
-    dump = subprocess.run(['pg_dump', '--no-owner', os.environ.get('PARTE_DB') or ''], check=True, capture_output=True).stdout
+    # La clave va por el entorno (PGPASSWORD), no en los argumentos del proceso, que cualquiera en la máquina puede listar.
+    from psycopg.conninfo import conninfo_to_dict
+    c = conninfo_to_dict(os.environ.get('PARTE_DB') or '')
+    entorno = {**os.environ, **({'PGPASSWORD': str(c['password'])} if c.get('password') else {})}
+    args = ['pg_dump', '--no-owner'] + [x for k, f in (('host', '-h'), ('port', '-p'), ('user', '-U'), ('dbname', '-d')) if c.get(k) for x in (f, str(c[k]))]
+    dump = subprocess.run(args, check=True, capture_output=True, env=entorno).stdout
     import gzip
     dbx.subir('%s/%s' % (carpeta.rstrip('/'), nombre), gzip.compress(dump), 'overwrite', sobrescribir=True)
     log.info('Respaldo %s subido a Dropbox.', nombre)
@@ -82,7 +87,7 @@ def main(argv=None):
     ap = argparse.ArgumentParser(prog='parte', description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     sub = ap.add_subparsers(dest='cmd', required=True)
     sub.add_parser('migrar')
-    sub.add_parser('ciclo')
+    sub.add_parser('ciclo').add_argument('--rol-servicio', action='store_true', help='conectarse con el rol parte_servicio, si está configurado')
     for n in ('ingestar', 'generar', 'importar', 'estado', 'resolver'):
         p = sub.add_parser(n)
         p.add_argument('--comuna', required=n in ('importar', 'estado', 'resolver'))
@@ -107,7 +112,7 @@ def main(argv=None):
     p.add_argument('--aplicar', action='store_true')
     args = ap.parse_args(argv)
 
-    conn = db.conectar()
+    conn = db.conectar(servicio=bool(getattr(args, 'rol_servicio', False)))
     if args.cmd == 'entrada':
         from . import entrada
         if not entrada.config()['estado']:
@@ -202,7 +207,12 @@ def main(argv=None):
     # ciclo: el servicio. LibreOffice se reinicia cada tantas pasadas para no acumular memoria.
     intervalo = int(os.environ.get('PARTE_INTERVALO') or 60)
     hora_respaldo = os.environ.get('PARTE_RESPALDO_HORA') or '03:30'
-    ultimo_respaldo = None
+    ultimo_respaldo, fallas_respaldo = None, 0
+    # Una sola instancia: dos servicios sobre la misma base duplicarían avisos, folios de la cola y expedientes.
+    if not conn.execute('SELECT pg_try_advisory_lock(7402601) AS ok').fetchone()['ok']:
+        log.error('Ya hay otro servicio corriendo sobre esta base de datos. Este no parte.')
+        return 1
+    conn.commit()
     panel = Publicador()
     from . import comunicaciones, entrada, fibra, levantamiento, personal, senalizacion, sso
     reposo = int(os.environ.get('PARTE_REPOSO_MIN') or 10)
@@ -253,6 +263,12 @@ def main(argv=None):
                         conn.rollback()
                         log.exception('La pasada del libro de comunicaciones falló; se reintenta en el próximo ciclo.')
                     try:
+                        from . import correo
+                        correo.reintentar(conn)
+                    except Exception:
+                        conn.rollback()
+                        log.exception('El reintento de correos falló.')
+                    try:
                         panel.publicar(conn)
                     except Exception:
                         conn.rollback()
@@ -261,9 +277,16 @@ def main(argv=None):
                     if ultimo_respaldo != hoy and datetime.datetime.now().strftime('%H:%M') >= hora_respaldo:
                         try:
                             respaldar(dbx)
+                            ultimo_respaldo, fallas_respaldo = hoy, 0
                         except Exception:
-                            log.exception('El respaldo falló.')
-                        ultimo_respaldo = hoy
+                            # Se reintenta en los próximos ciclos (tres veces) y se avisa: un respaldo que falla en silencio
+                            # se descubre el día que hace falta.
+                            fallas_respaldo += 1
+                            log.exception('El respaldo falló (intento %d).', fallas_respaldo)
+                            if fallas_respaldo >= 3:
+                                ultimo_respaldo, fallas_respaldo = hoy, 0
+                                from . import correo
+                                correo.avisar_falla(conn, 'RESPALDO', 'El respaldo de hoy de la base de datos falló tres veces. Revisar el servicio y Dropbox.')
                     time.sleep(intervalo)
         except (DropboxError, OSError, RuntimeError):
             log.exception('Error del servicio; se reintenta en %ds.', intervalo)

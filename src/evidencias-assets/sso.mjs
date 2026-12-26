@@ -15,7 +15,7 @@ let ctx=null,vista='incidente',fotos=[],firmas={},enviando=false,firmando=null;
 
 function base(){return new Promise((ok,mal)=>{const r=indexedDB.open(DB,1);r.onupgradeneeded=()=>r.result.createObjectStore('sso',{keyPath:'id'});r.onsuccess=()=>ok(r.result);r.onerror=()=>mal(r.error);});}
 async function todos(){const d=await base();return new Promise((ok,mal)=>{const q=d.transaction('sso').objectStore('sso').getAll();q.onsuccess=()=>ok(q.result);q.onerror=()=>mal(q.error);});}
-async function guardar(r){const d=await base();return new Promise((ok,mal)=>{const t=d.transaction('sso','readwrite');t.objectStore('sso').put(r);t.oncomplete=()=>ok();t.onerror=()=>mal(t.error);});}
+async function guardar(r){const d=await base();return new Promise((ok,mal)=>{const t=d.transaction('sso','readwrite');t.objectStore('sso').put(r);t.oncomplete=()=>ok();t.onerror=()=>mal(t.error);t.onabort=()=>mal(t.error??new Error('No queda espacio en este dispositivo.'));});}
 const ahoraLocal=()=>{const p=new Intl.DateTimeFormat('en-CA',{timeZone:'America/Santiago',year:'numeric',month:'2-digit',day:'2-digit',hour:'2-digit',minute:'2-digit',hourCycle:'h23'}).formatToParts(new Date()),g=t=>p.find(x=>x.type===t).value;return `${g('year')}-${g('month')}-${g('day')}T${g('hour')}:${g('minute')}`;};
 function conZona(local){if(!local)return null;const d=new Date(local+':00Z'),f=new Intl.DateTimeFormat('en-US',{timeZone:'America/Santiago',timeZoneName:'longOffset'}).formatToParts(d).find(x=>x.type==='timeZoneName')?.value??'GMT-03:00';return `${local}:00${f.replace('GMT','')||'+00:00'}`;}
 const lista=()=>{try{return JSON.parse(localStorage.getItem(LISTA)||'null');}catch{return null;}};
@@ -118,7 +118,7 @@ async function guardarRegistro(){
   const carpeta=`${cfg.ssoFolder}${cfg.pilot?'/_PILOTO':''}/${chileDate().slice(0,7)}/${id}`;
   r.archivos=archivos.map(a=>({...a,ruta:`${carpeta}/${a.nombre}`}));
   r.cola=`${cfg.ssoQueue}${cfg.pilot?'/_PILOTO':''}/${id}.json`;r.estado='pendiente';r.guardado=new Date().toISOString();
-  await guardar(r);
+  try{await guardar(r);}catch(e){return error('No se pudo guardar en este dispositivo: '+(e?.message??'sin espacio')+' Libera espacio y vuelve a intentarlo.');}
   fotos=[];firmas={};$('sso-form').reset();$('so-hora').value=ahoraLocal();pintar();
   ctx.toast(vista==='incidente'?'Incidente guardado. Enviando a Prevención…':'Guardado en este dispositivo. Enviando…');
   await pintarMios();if(navigator.onLine)await enviarSso();
@@ -128,6 +128,7 @@ export async function enviarSso(){
   if(enviando||!dropbox.porEnlace())return;enviando=true;
   try{for(const r of await todos()){
     if(r.estado==='enviado')continue;
+    if(r.registrado_por&&ctx.config().email&&r.registrado_por!==ctx.config().email){if(!r.error?.startsWith('Lo registró')){r.error=`Lo registró ${r.registrado_por}: se envía cuando esa cuenta abra la aplicación en este teléfono.`;await guardar(r);}continue;}
     try{
       for(const a of r.archivos){if(a.enviado)continue;const res=await dropbox.subirPorEnlace(a.ruta,a.blob,await dropbox.contentHash(a.blob));if(res.estado==='conflicto')throw new Error(`Ya hay otro archivo ${a.nombre}.`);a.dropbox_id=res.id??null;a.enviado=true;await guardar(r);}
       const {cola,estado:_e,guardado:_g,error:_x,...cuerpo}=r;void _e;void _g;void _x;
@@ -139,8 +140,12 @@ export async function enviarSso(){
   }}finally{enviando=false;await pintarMios();}
 }
 
+let nPendientes=0;
+/** Records of this module still on the phone (for the app's pending count and the office heartbeat). */
+export const pendientesSso=()=>nPendientes;
 async function pintarMios(){
-  const rs=(await todos().catch(()=>[])).sort((a,b)=>b.guardado.localeCompare(a.guardado)).slice(0,30);
+  const todosLos=await todos().catch(()=>[]);nPendientes=todosLos.filter(r=>r.estado!=='enviado').length;
+  const rs=todosLos.sort((a,b)=>b.guardado.localeCompare(a.guardado)).slice(0,30);
   const titulo=r=>r.clase==='incidente'?r.tipo:r.clase==='charla'?`Charla: ${r.tema} (${r.asistentes.length})`:`Verificación: ${r.tipo}`;
   $('sso-mios').innerHTML=rs.length?rs.map(r=>`<article class="record"><div class="record-top"><div><h3>${esc(titulo(r))}</h3><div class="record-meta">${esc(r.zona)}${r.ubicacion?' · '+esc(r.ubicacion):''} · ${new Intl.DateTimeFormat('es-CL',{timeZone:'America/Santiago',dateStyle:'short',timeStyle:'short'}).format(new Date(r.momento))}${r.piloto?' · Prueba':''}</div></div><span class="status ${r.estado==='enviado'?'sent':r.error?'error':''}">${r.estado==='enviado'?'Enviado':'Pendiente de envío'}</span></div>${r.error?`<div class="record-error">${esc(r.error)} Queda guardado en este dispositivo.</div>`:''}</article>`).join(''):'<p class="field-hint">Todavía no hay registros desde este dispositivo.</p>';
 }

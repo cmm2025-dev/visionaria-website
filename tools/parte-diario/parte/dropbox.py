@@ -121,6 +121,9 @@ class Dropbox:
         for ruta in rutas:
             if not isinstance(ruta, str):
                 continue
+            # Los candados comparan prefijos: una ruta con «..» los saltaría si Dropbox la resolviera.
+            if any(p in ('.', '..') for p in ruta.split('/')):
+                raise RutaProhibida('Ruta con «..»: %s' % ruta)
             if es_prohibida(ruta, self.prohibidas):
                 raise RutaProhibida('Ruta prohibida (PARTE_RUTAS_PROHIBIDAS): %s' % ruta)
             logica = self.logica(ruta)

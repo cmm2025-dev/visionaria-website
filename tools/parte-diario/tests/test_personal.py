@@ -80,6 +80,9 @@ class Dbx:
     def subir(self, ruta, datos, modo, sobrescribir=False):
         self.subidos[ruta] = datos
 
+    def logica(self, ruta):
+        return ruta
+
     def mover(self, origen, destino):
         self.movidos.append(destino)
         self.archivos.pop(origen, None)

@@ -17,11 +17,20 @@ let ctx=null,locales=[],abierta=null,fotos=[],enviando=false;
 
 function base(){return new Promise((ok,mal)=>{const r=indexedDB.open(DB,1);r.onupgradeneeded=()=>r.result.createObjectStore('pss',{keyPath:'id'});r.onsuccess=()=>ok(r.result);r.onerror=()=>mal(r.error);});}
 async function todos(){const d=await base();return new Promise((ok,mal)=>{const q=d.transaction('pss').objectStore('pss').getAll();q.onsuccess=()=>ok(q.result);q.onerror=()=>mal(q.error);});}
-async function guardar(r){const d=await base();return new Promise((ok,mal)=>{const t=d.transaction('pss','readwrite');t.objectStore('pss').put(r);t.oncomplete=()=>ok();t.onerror=()=>mal(t.error);});}
-const publicadas=()=>{try{return JSON.parse(localStorage.getItem(FAENAS)||'null');}catch{return null;}};
+async function guardar(r){const d=await base();return new Promise((ok,mal)=>{const t=d.transaction('pss','readwrite');t.objectStore('pss').put(r);t.oncomplete=()=>ok();t.onerror=()=>mal(t.error);t.onabort=()=>mal(t.error??new Error('No queda espacio en este dispositivo.'));});}
+// The copy on the phone is good for two days: after that an authorization annulled in the meantime could still look in
+// force, so the plans must be downloaded again (the lock says so).
+const VIGENCIA_MS=48*3600*1000;
+const guardadas=()=>{try{return JSON.parse(localStorage.getItem(FAENAS)||'null');}catch{return null;}};
+const publicadas=()=>{const d=guardadas();return d&&d.recibido&&Date.now()-Date.parse(d.recibido)<VIGENCIA_MS&&Array.isArray(d.faenas)?d:null;};
 const fechaCL=iso=>iso?iso.slice(0,10).split('-').reverse().join('-'):'—';
 
 /** The worksites the server last sent (kept for working without signal). */
+let nPendientes=0;
+/** Records of this module still on the phone (for the app's pending count and the office heartbeat). */
+export const pendientesSenalizacion=()=>nPendientes;
+/** Forgets the downloaded plans (another account opened the app on this phone). */
+export const olvidarFaenas=()=>{try{localStorage.removeItem(FAENAS);}catch{}};
 export async function actualizarFaenas(){
   try{const r=await fetch(rutaApi('faenas'),{cache:'no-store'});if(r.ok){const d=await r.json();if(d.faenas){localStorage.setItem(FAENAS,JSON.stringify({...d.faenas,recibido:new Date().toISOString()}));}}}catch{/* sin señal: las últimas guardadas */}
   return publicadas();
@@ -96,13 +105,14 @@ function estadoLocal(f){
 }
 function pintar(){
   const d=publicadas(),zona=$('pss-zona').value;
-  $('pss-recibido').textContent=d?.recibido?`Planes recibidos el ${new Date(d.recibido).toLocaleString('es-CL',{timeZone:'America/Santiago'})}.`:'Todavía no se han recibido los planes: conéctate y pulsa «Actualizar planes».';
+  const vieja=guardadas();
+  $('pss-recibido').textContent=d?.recibido?`Planes recibidos el ${new Date(d.recibido).toLocaleString('es-CL',{timeZone:'America/Santiago'})}.${d.hoy&&d.hoy!==chileDate()?` La oficina dice que hoy es ${fechaCL(d.hoy)} y este teléfono, ${fechaCL(chileDate())}: revisa la fecha del teléfono.`:''}`:vieja?.recibido?'Los planes guardados tienen más de dos días: conéctate y pulsa «Actualizar planes».':'Todavía no se han recibido los planes: conéctate y pulsa «Actualizar planes».';
   const faenas=(d?.faenas??[]).filter(f=>f.zona===zona);
   $('pss-faenas').innerHTML=faenas.length?faenas.map(f=>{const e=estadoLocal(f),T=PROYECTO.senalizacion.tipologias,cerrada=retiradaAqui(f.plan),instalada=f.instalada||instaladaAqui(f);
-    return `<article class="card faena" data-faena="${esc(f.plan)}"><div class="record-top"><div><h3>${esc(f.plan)} · versión ${f.version}${f.afecta_via?' · afecta la vía':''}</h3><div class="record-meta">${esc(f.ubicacion)}${f.km?' · km '+esc(f.km):''}${f.sentido?' · '+esc(f.sentido):''}${f.pista?' · '+esc(f.pista):''} · ${esc(f.empresa)}</div></div><span class="status ${e.clase}">${esc(e.texto)}</span></div>
+    return `<article class="card faena" data-faena="${esc(f.plan)}"><div class="record-top"><div><h3>${esc(f.plan)} · versión ${esc(f.version)}${f.afecta_via?' · afecta la vía':''}</h3><div class="record-meta">${esc(f.ubicacion)}${f.km?' · km '+esc(f.km):''}${f.sentido?' · '+esc(f.sentido):''}${f.pista?' · '+esc(f.pista):''} · ${esc(f.empresa)}</div></div><span class="status ${e.clase}">${esc(e.texto)}</span></div>
     <p class="field-hint">${f.tipologias.map(c=>`${esc(c)} ${esc(T[c]??'')}`).join(' · ')}</p>
     <p class="field-hint">Ventana: ${fechaCL(f.ventana.desde)} a ${fechaCL(f.ventana.hasta)}, ${esc(f.ventana.horario)} · ATR: ${f.atr?`${esc(f.atr.numero)} hasta ${fechaCL(f.atr.hasta)}`:'sin ATR vigente'}</p>
-    <p class="field-hint">Elementos: ${esc(f.elementos)} · Banderilleros: ${f.banderilleros}${f.vehiculo_proteccion?' · Vehículo de protección':''} · Responsable: ${esc(f.responsable)}</p>
+    <p class="field-hint">Elementos: ${esc(f.elementos)} · Banderilleros: ${esc(f.banderilleros)}${f.vehiculo_proteccion?' · Vehículo de protección':''} · Responsable: ${esc(f.responsable)}</p>
     ${cerrada?'':`<div class="camera-buttons">${instalada?'':`<button type="button" class="btn btn-primary" data-plan="${esc(f.plan)}" data-registrar="instalacion">Instalación</button>`}<button type="button" class="btn btn-secondary" data-plan="${esc(f.plan)}" data-registrar="inspeccion">Inspección</button><button type="button" class="btn btn-secondary" data-plan="${esc(f.plan)}" data-registrar="incidencia">Incidencia</button>${instalada?`<button type="button" class="btn btn-secondary" data-plan="${esc(f.plan)}" data-registrar="retiro">Retiro</button>`:''}</div>`}</article>`;}).join(''):'<p class="card field-hint">No hay planes de señalización abiertos en este frente. Sin plan no se anota el parte diario en la vía: pide a Gestión que registre el plan y su autorización.</p>';
 }
 function abrir(plan,clase){
@@ -139,7 +149,8 @@ async function guardarRegistro(){
     items,observacion,piloto:!!cfg.pilot,gps:gps?{lat:gps.lat,lon:gps.lon,accuracy:gps.accuracy}:null,
     archivos:fotos.map((b,i)=>({nombre:`PSS-${id.slice(0,8)}-${i+1}.jpg`,ruta:`${carpeta}/PSS-${id.slice(0,8)}-${i+1}.jpg`,blob:b})),
     cola:`${cfg.senalizacionQueue}${cfg.pilot?'/_PILOTO':''}/${f.plan}/${id}.json`,estado:'pendiente',guardado:new Date().toISOString()};
-  await guardar(r);locales=await todos().catch(()=>[...locales,r]);
+  try{await guardar(r);}catch(e){return error('No se pudo guardar en este dispositivo: '+(e?.message??'sin espacio')+' Libera espacio y vuelve a intentarlo.');}
+  locales=await todos().catch(()=>[...locales,r]);
   cerrarForm();pintar();ctx.onCambio?.();
   ctx.toast((clase==='instalacion'&&completa(r)?'Instalación guardada: las tomas de terreno de la ubicación quedan habilitadas.':'Guardado en este dispositivo.')+(!gps&&(clase==='instalacion'||clase==='retiro')?' Sin GPS: queda con observación; revisa que las fotos muestren el hito kilométrico.':'')+' Enviando…');
   await pintarMios();if(navigator.onLine)await enviarSenalizacion();
@@ -149,6 +160,7 @@ export async function enviarSenalizacion(){
   if(enviando||!dropbox.porEnlace())return;enviando=true;
   try{for(const r of await todos()){
     if(r.estado==='enviado')continue;
+    if(r.registrado_por&&ctx.config().email&&r.registrado_por!==ctx.config().email){if(!r.error?.startsWith('Lo registró')){r.error=`Lo registró ${r.registrado_por}: se envía cuando esa cuenta abra la aplicación en este teléfono.`;await guardar(r);}continue;}
     try{
       for(const a of r.archivos){if(a.enviado)continue;const res=await dropbox.subirPorEnlace(a.ruta,a.blob,await dropbox.contentHash(a.blob));if(res.estado==='conflicto')throw new Error(`Ya hay otro archivo ${a.nombre}.`);a.dropbox_id=res.id??null;a.enviado=true;await guardar(r);}
       const {cola,estado:_e,guardado:_g,error:_x,ubicacion:_u,zona:_z,...cuerpo}=r;void _e;void _g;void _x;void _u;void _z;
@@ -161,6 +173,7 @@ export async function enviarSenalizacion(){
 }
 
 async function pintarMios(){
+  nPendientes=locales.filter(r=>r.estado!=='enviado').length;
   if(!$('pss-mios'))return;
   const rs=[...locales].sort((a,b)=>b.guardado.localeCompare(a.guardado)).slice(0,30);
   $('pss-mios').innerHTML=rs.length?rs.map(r=>`<article class="record"><div class="record-top"><div><h3>${esc(CLASES[r.clase])} · ${esc(r.plan)}</h3><div class="record-meta">${esc(r.ubicacion??'')} · ${new Intl.DateTimeFormat('es-CL',{timeZone:'America/Santiago',dateStyle:'short',timeStyle:'short'}).format(new Date(r.momento))}${r.gps?'':' · Sin GPS'}${r.piloto?' · Prueba':''}</div></div><span class="status ${r.estado==='enviado'?'sent':r.error?'error':''}">${r.estado==='enviado'?'Enviado':'Pendiente de envío'}</span></div>${r.error?`<div class="record-error">${esc(r.error)} Queda guardado en este dispositivo.</div>`:''}</article>`).join(''):'<p class="field-hint">Todavía no hay registros desde este dispositivo.</p>';

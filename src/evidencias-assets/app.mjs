@@ -2,10 +2,10 @@ import {PROYECTO,nombreLocal,rutaApi,rutaArchivo,baseNombreEtapa,carpetaEtapa,et
 import {getAll,putMany,removeMany,database} from './storage.mjs';
 import * as dropbox from './dropbox-client.mjs';
 import {gpsLabel,processImage,withExif,requestFix as sharedRequestFix,datosOriginales} from './media.mjs';
-import {setupHechos,showHechos,enviarHechos} from './hechos.mjs';
-import {setupPersonal,showPersonal,enviarAsistencia} from './personal.mjs';
-import {setupSso,showSso,enviarSso} from './sso.mjs';
-import {setupSenalizacion,showSenalizacion,enviarSenalizacion,faenaHabilitada,actualizarFaenas} from './senalizacion.mjs';
+import {setupHechos,showHechos,enviarHechos,pendientesHechos} from './hechos.mjs';
+import {setupPersonal,showPersonal,enviarAsistencia,pendientesAsistencia,olvidarLista} from './personal.mjs';
+import {setupSso,showSso,enviarSso,pendientesSso} from './sso.mjs';
+import {setupSenalizacion,showSenalizacion,enviarSenalizacion,faenaHabilitada,actualizarFaenas,pendientesSenalizacion,olvidarFaenas} from './senalizacion.mjs';
 import {setupLevantamiento,showLevantamiento,contarPendientes,enviarTodoPendiente,masAntiguoPendiente,actualizarOficina,estadoOficina} from './levantamiento.mjs';
 const $=id=>document.getElementById(id),esc=s=>String(s??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
 const KEY=nombreLocal('visionaria-evidence-settings-v1');
@@ -296,7 +296,7 @@ for(const id of ['camera-input','gallery-input'])$(id).addEventListener('change'
 $('discard').addEventListener('click',()=>{if(confirm('¿Descartar las fotografías seleccionadas? Todavía no están guardadas.')){draft=[];renderDraft();}});
 $('photo-previews').addEventListener('click',e=>{const b=e.target.closest('[data-remove]');if(b){draft.splice(Number(b.dataset.remove),1);renderDraft();return;}const img=e.target.closest('[data-draft-preview]');if(img){const item=draft[Number(img.dataset.draftPreview)];openPhoto(item.blob,'Fotografía seleccionada · pendiente de guardar');}});
 $('capture-form').addEventListener('submit',saveCapture);
-$('records-list').addEventListener('click',async e=>{const b=e.target.closest('button');if(!b)return;if(b.dataset.preview){const p=photos.find(p=>p.id===b.dataset.preview);if(p?.blob)openPhoto(p.blob,p.name);}if(b.dataset.send)await syncPhotos(photos.filter(p=>p.batch===b.dataset.send).map(p=>p.id));if(b.dataset.download)await exportPhotos(b.dataset.download);if(b.dataset.delete){if(busy){toast('Espera a que termine el envío.');return;}const selected=photos.filter(p=>p.batch===b.dataset.delete),unsent=selected.some(p=>p.status!=='sent');if(confirm(unsent?'Estas fotos aún no tienen recepción confirmada en Dropbox. ¿Eliminar definitivamente la copia de este dispositivo? Descarga un respaldo primero.':'¿Eliminar las copias locales de este registro? Los archivos de Dropbox se conservan.')){await removeMany(selected.map(p=>p.id));await refresh();toast('Copia local eliminada.');}}});
+$('records-list').addEventListener('click',async e=>{const b=e.target.closest('button');if(!b)return;if(b.dataset.preview){const p=photos.find(p=>p.id===b.dataset.preview);if(p?.blob)openPhoto(p.blob,p.name);}if(b.dataset.send)await syncPhotos(photos.filter(p=>p.batch===b.dataset.send).map(p=>p.id));if(b.dataset.download)await exportPhotos(b.dataset.download);if(b.dataset.delete){if(busy){toast('Espera a que termine el envío.');return;}const selected=photos.filter(p=>p.batch===b.dataset.delete),unsent=selected.some(p=>p.status!=='sent'||p.parte==='pending');if(confirm(unsent?'Este registro aún no tiene recepción confirmada en Dropbox o no ha llegado al parte diario. ¿Eliminar definitivamente la copia de este dispositivo? Descarga un respaldo primero.':'¿Eliminar las copias locales de este registro? Los archivos de Dropbox se conservan.')){await removeMany(selected.map(p=>p.id));await refresh();toast('Copia local eliminada.');}}});
 document.querySelectorAll('[data-filter]').forEach(b=>b.addEventListener('click',()=>{filter=b.dataset.filter;document.querySelectorAll('[data-filter]').forEach(x=>x.classList.toggle('active',x===b));renderRecords();}));
 $('sync-all').addEventListener('click',()=>syncPhotos());$('export-all').addEventListener('click',()=>exportPhotos());
 $('settings-form').addEventListener('submit',e=>e.preventDefault());
@@ -320,7 +320,9 @@ for(const id of ['proto-camera-input','proto-gallery-input'])$(id).addEventListe
   if(slot&&!slot.varias&&E){if(items.length)protoDraft[protoSlot]=[items[0]];}else(protoDraft[protoSlot]??=[]).push(...items);renderProtocol();});
 // What is still only on this phone: evidence photos not in Dropbox or records not yet queued, plus levantamiento points.
 function pendientesEvidencia(){return new Set(photos.filter(p=>p.status!=='sent'||(p.parte&&p.parte!=='queued')).map(p=>p.batch)).size;}
-function totalPendientes(){return pendientesEvidencia()+contarPendientes();}
+// Incidents, signage, attendance and facts wait on the phone too: they count as pending and are sent with the rest.
+function otrosPendientes(){return pendientesSso()+pendientesSenalizacion()+pendientesAsistencia()+pendientesHechos();}
+function totalPendientes(){return pendientesEvidencia()+contarPendientes()+otrosPendientes();}
 function pendienteDesde(){let min=masAntiguoPendiente();for(const p of photos)if((p.status!=='sent'||(p.parte&&p.parte!=='queued'))&&p.savedAt&&(!min||p.savedAt<min))min=p.savedAt;return min;}
 const DIA=24*60*60*1000;
 function avisoPendientes(){const desde=pendienteDesde(),viejo=!!desde&&Date.now()-Date.parse(desde)>DIA;$('aviso-pendientes').hidden=!viejo;
@@ -331,7 +333,7 @@ const DISPOSITIVO=(()=>{try{let id=localStorage.getItem('visionaria-dispositivo'
 let ultimoLatido={at:0,huella:''};
 async function latido(){
   if(!navigator.onLine||!configLista)return;
-  const cuerpo={dispositivo:DISPOSITIVO,etiqueta:(navigator.userAgentData?.platform||navigator.platform||'').slice(0,40),evidencias:pendientesEvidencia(),levantamiento:contarPendientes(),masAntiguo:pendienteDesde()};
+  const cuerpo={dispositivo:DISPOSITIVO,etiqueta:(navigator.userAgentData?.platform||navigator.platform||'').slice(0,40),evidencias:pendientesEvidencia()+otrosPendientes(),levantamiento:contarPendientes(),masAntiguo:pendienteDesde()};
   const huella=JSON.stringify([cuerpo.evidencias,cuerpo.levantamiento,cuerpo.masAntiguo]);
   if(huella===ultimoLatido.huella&&Date.now()-ultimoLatido.at<10*60*1000)return;
   try{const r=await fetch(rutaApi('latido'),{method:'POST',headers:{'content-type':'application/json'},body:JSON.stringify(cuerpo)});if(r.ok)ultimoLatido={at:Date.now(),huella};}catch{}
@@ -346,7 +348,8 @@ async function autoEnviar(motivo){
   try{
     const antes=totalPendientes();
     if(pendientesEvidencia())await syncPhotos();
-    const lev=await enviarTodoPendiente();
+    await enviarTodoPendiente();
+    if(otrosPendientes())await Promise.allSettled([enviarSso(),enviarSenalizacion(),enviarAsistencia(),enviarHechos()]);
     const quedan=totalPendientes(),enviados=antes-quedan;
     if(motivo!=='silencioso'&&enviados>0)toast(`${motivo==='online'?'Volvió la conexión: s':'S'}e enviaron ${enviados} registro${enviados===1?'':'s'} pendiente${enviados===1?'':'s'} a la oficina.${quedan?` Quedan ${quedan} con error: revísalos en «Mis registros» o en Levantamiento.`:''}`);
   }catch{}finally{autoEnviando=false;network();latido();}
@@ -414,7 +417,11 @@ document.addEventListener('visibilitychange',()=>{if(!document.hidden&&!busy){re
 // by it: only a request that could not reach the server is.
 const CONFIG_GUARDADA=nombreLocal('visionaria-evidence-config');
 async function cargarConfig(){
-  try{const response=await fetch(rutaApi('config'));if(!response.ok)throw new Error('No se pudo verificar tu sesión.');const cfg=await response.json();try{localStorage.setItem(CONFIG_GUARDADA,JSON.stringify(cfg));}catch{}return cfg;}
+  try{const response=await fetch(rutaApi('config'));if(!response.ok)throw new Error('No se pudo verificar tu sesión.');const cfg=await response.json();
+    // Another account on the same phone: what the previous one downloaded (the personnel list with its reasons, the plans)
+    // is not shown to this one. Its unsent records stay, marked, and are sent only under its own session.
+    try{const previa=JSON.parse(localStorage.getItem(CONFIG_GUARDADA)||'null');if(previa?.email&&previa.email!==cfg.email){olvidarLista();olvidarFaenas();}}catch{}
+    try{localStorage.setItem(CONFIG_GUARDADA,JSON.stringify(cfg));}catch{}return cfg;}
   catch(error){let g=null;if(error instanceof TypeError){try{g=JSON.parse(localStorage.getItem(CONFIG_GUARDADA)||'null');}catch{}}if(!g)throw error;return g;}
 }
 async function init(){

@@ -276,3 +276,16 @@ Con el bloque `senalizacion` de `proyecto.json` (cola, frentes que llevan plan, 
   también a `destinatarios.administrador`. Con `sin_gps_umbral` (3) instalaciones o retiros sin GPS en 30 días, avisa.
 - **Encendido:** el módulo parte apagado. Se enciende cuando esté por emitirse la primera autorización, con este bloque
   en `proyecto.json` y `PROYECTO_CAR_SENALIZACION=true` en la web.
+
+## Seguridad del servicio (auditoría del 26-12-2026)
+
+- **Rol de la base:** con `PARTE_DB_SERVICIO_PASSWORD` en `.env`, `migrar` corre como dueño del esquema y el ciclo con el
+  rol `parte_servicio`, que no puede quitar los candados de «solo agregar», vaciar tablas ni cambiar el esquema.
+- **Constancias** (`constancias` en `proyecto.json`): el servidor web deja, firmado, quién pidió el enlace de cada
+  registro. El servicio rechaza un registro cuyo `registrado_por` no coincide. Con `exigir`, también el que no tiene
+  constancia: activarlo después de publicar la web que las deja.
+- **Adjuntos:** cada módulo declara su `carpeta` de adjuntos; un registro no puede apuntar a un archivo fuera de ella.
+- **Colas:** un archivo que no se puede procesar va a `rechazados/` con su motivo y se avisa; nunca detiene la cola.
+- **Correos:** los envíos fallidos se reintentan cada 15 minutos durante 3 días; un monto, RUT o teléfono se omite del
+  aviso en vez de rechazarlo.
+- **Una sola instancia** por base de datos; el respaldo diario reintenta tres veces y avisa si falla.

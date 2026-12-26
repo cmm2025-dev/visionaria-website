@@ -189,6 +189,16 @@ async function http() {
   ver('una medida válida va a la cola (aquí sin Dropbox: 503)', (await pedir(U.gcar, prev, { metodo: 'POST', cuerpo: { accion: 'sso_medida', evento: 'sso-inc-0001', descripcion: 'Amarrar', responsable: 'Supervisor', plazo: '2027-04-10' } })).status === 503);
   ver('el externo no envía medidas', (await pedir(U.externo, prev, { metodo: 'POST', cuerpo: { accion: 'sso_cerrar', evento: 'x' } })).status === 403);
 
+  console.log('Auditoría del 26-12-2026');
+  const fila = (email, roles) => ({ email, nombre: 'Prueba', cargo: 'Supervisor', empresa: 'Dictek', roles, comunas: ['CPD'], vigenteHasta: '2027-12-31', activo: true });
+  const pers = '/api/intranet/proyectos/costa-arauco/personas';
+  const bloqueo = await pedir('cmejias@visionaria.cl', pers, { metodo: 'PUT', cuerpo: { personas: [fila(U.gdpr, ['terreno_externo'])] } });
+  ver('quien administra personas de CAR no puede dejar como externo a la gestión de otro proyecto', bloqueo.status === 400 && /no puede registrarse como externo/.test(bloqueo.json?.error ?? ''), JSON.stringify(bloqueo.json));
+  ver('ni a un administrador de personas', (await pedir('cmejias@visionaria.cl', pers, { metodo: 'PUT', cuerpo: { personas: [fila('iandaur@visionaria.cl', ['terreno_externo'])] } })).status === 400);
+  ver('un archivo de la app con nombre de propiedad interna no rompe el servidor', (await pedir(U.tcar, '/api/evidencias/p/costa-arauco/assets/constructor')).status === 404);
+  const cfgNoCache = await fetch(BASE + '/api/evidencias/p/costa-arauco/config', { headers: { cookie: `visionaria_intranet_session=${cookie(U.tcar)}` } });
+  ver('la configuración de la app no se guarda en cachés', (cfgNoCache.headers.get('cache-control') ?? '').includes('no-store'));
+
   console.log('Señalización y segregación (E5)');
   const cfgSen = (await pedir(U.tcar, '/api/evidencias/p/costa-arauco/config')).json ?? {};
   ver('terreno y el externo reciben la cola de señalización', cfgSen.senalizacionQueue === `${RAIZ_CAR}/Nucleo/Colas/Senalizacion` && cfgPx.senalizacionQueue === cfgSen.senalizacionQueue && cfgPx.senalizacionFolder === `${RAIZ_CAR}/Nucleo/Senalizacion`, JSON.stringify(cfgPx));
@@ -501,7 +511,7 @@ function faenasPrueba(instalada) {
   const faena = (plan, ubicacion, zona, tipologias) => ({ plan, version: 1, ubicacion, zona, empresa: 'Visionaria', tipologias,
     km: '20+100', sentido: 'Norte', pista: 'Berma', ventana: { desde: hoy, hasta: fin, horario: '09:00 a 17:00' }, responsable: 'Supervisor', elementos: '20 conos',
     banderilleros: 1, vehiculo_proteccion: true, atr: { numero: 'ATR-COAR-15', desde: hoy, hasta: fin }, estado: instalada ? 'Habilitada' : 'Por instalar', instalada, habilitada: instalada });
-  return { hoy, zonas: ['R160', 'LPR'], faenas: [faena('PSS-R160-17-1', 'R160-17', 'R160', ['SG-01']), faena('PSS-LPR-CHI-1', 'LPR-CHI', 'LPR', ['SG-06'])] };
+  return { hoy, recibido: new Date().toISOString(), zonas: ['R160', 'LPR'], faenas: [faena('PSS-R160-17-1', 'R160-17', 'R160', ['SG-01']), faena('PSS-LPR-CHI-1', 'LPR-CHI', 'LPR', ['SG-06'])] };
 }
 
 // Signage in the app: the parte diario of a location in R160 is locked until there is a plan with its ATR and the
@@ -548,6 +558,11 @@ async function pantallaFaena() {
   await page.selectOption('#point', 'CPD-CHI');
   await page.waitForTimeout(200);
   ver('CPD (bajo techo) no lleva plan: no se bloquea', !(await page.isVisible('#faena-aviso')));
+  // Los planes guardados caducan: una autorización anulada entretanto no puede seguir habilitando.
+  await page.evaluate(f => localStorage.setItem('visionaria-faenas-v1-costa-arauco', JSON.stringify({ ...f, recibido: new Date(Date.now() - 49 * 3600 * 1000).toISOString() })), faenasPrueba(true));
+  await page.selectOption('#commune', 'R160'); await punto('R160-17');
+  ver('planes descargados hace más de dos días: vuelve a bloquear hasta actualizarlos', await page.isVisible('#faena-aviso') && (await page.textContent('#faena-aviso')).includes('Faena del día'));
+  await page.selectOption('#commune', 'CPD'); await page.selectOption('#point', 'CPD-CHI');
   // Una faena de CPD marcada «afecta la vía» sí exige plan, ATR e instalación.
   await page.evaluate(f => { f.faenas.push({ ...f.faenas[0], plan: 'PSS-CPD-CHI-1', ubicacion: 'CPD-CHI', zona: 'CPD', tipologias: ['SG-06'], afecta_via: true }); localStorage.setItem('visionaria-faenas-v1-costa-arauco', JSON.stringify(f)); }, faenasPrueba(false));
   await page.selectOption('#point', 'CPD-CUR'); await page.selectOption('#point', 'CPD-CHI'); await page.selectOption('#activity', { index: 1 }); await page.waitForTimeout(200);

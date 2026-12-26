@@ -1,5 +1,7 @@
 import { NextRequest, NextResponse } from 'next/server';
+import { createHash } from 'node:crypto';
 import { Resend } from 'resend';
+import { put, get } from '@vercel/blob';
 import { encodeIntranetMagicLink, isStaffEmail, safeIntranetNext } from '@/lib/session';
 import { PROJECTS } from '@/lib/projects';
 import { personaVigente, registroExterno } from '@/lib/personas';
@@ -17,6 +19,28 @@ async function puedeEntrar(email: string): Promise<boolean> {
 }
 
 export const runtime = 'nodejs';
+
+const ESPERA_MS = 60_000;
+
+/**
+ * One sign-in e-mail per address per minute: without it anyone could flood a person's inbox and use up the mail quota,
+ * which would lock everybody out. Kept in the private store by the address's hash; if the store fails, the e-mail goes.
+ */
+async function reciente(email: string): Promise<boolean> {
+  if (!process.env.BLOB_READ_WRITE_TOKEN) return false;
+  const ruta = `intranet/ingresos/${createHash('sha256').update(email).digest('hex').slice(0, 40)}.json`;
+  try {
+    const res = await get(ruta, { access: 'private', useCache: false }).catch(() => null);
+    if (res?.statusCode === 200) {
+      const { enviado } = (await new Response(res.stream).json()) as { enviado?: number };
+      if (typeof enviado === 'number' && Date.now() - enviado < ESPERA_MS) return true;
+    }
+    await put(ruta, JSON.stringify({ enviado: Date.now() }), { access: 'private', contentType: 'application/json', allowOverwrite: true });
+  } catch (error) {
+    console.error('intranet/auth/request: no se pudo revisar el límite de envíos', error);
+  }
+  return false;
+}
 
 function isValidEmail(e: string): boolean {
   return e.length <= 254 && /^[A-Za-z0-9._%+-]+@[A-Za-z0-9.-]+\.[A-Za-z]{2,}$/.test(e);
@@ -47,10 +71,13 @@ export async function POST(req: NextRequest) {
     return NextResponse.json({ error: 'invalid_email' }, { status: 400 });
   }
 
-  if (await puedeEntrar(email)) {
+  if ((await puedeEntrar(email)) && !(await reciente(email))) {
     try {
       const token = encodeIntranetMagicLink({ email, locale, next });
-      const magicUrl = `${req.nextUrl.origin}/api/intranet/auth/verify?token=${encodeURIComponent(token)}`;
+      // The link's host is fixed by configuration where it is set, never taken from the request (a forged Host header
+      // would otherwise put an attacker's site in a real sign-in e-mail).
+      const origen = (process.env.SITIO_URL ?? '').trim().replace(/\/+$/, '') || req.nextUrl.origin;
+      const magicUrl = `${origen}/api/intranet/auth/verify?token=${encodeURIComponent(token)}`;
 
       const apiKey = process.env.RESEND_API_KEY;
       if (apiKey) {

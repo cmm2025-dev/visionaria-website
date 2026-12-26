@@ -24,6 +24,16 @@ export function firmaSolicitud(solicitud: Record<string, unknown>, clave: string
   return createHmac('sha256', clave).update(`libro:${canonico(cuerpo)}`, 'utf8').digest('hex');
 }
 
+/**
+ * The server's signed statement of who asked for the upload link of one queue record: the record's path, its content
+ * hash, the session's e-mail and (for an external account) its company. A phone writes the record itself, so
+ * «registrado_por» inside it proves nothing; the office service checks it against this.
+ */
+export function constanciaFirmada(c: { ruta: string; hash: string; por: string; empresa: string | null; externo: boolean }, clave: string): Record<string, unknown> {
+  const cuerpo: Record<string, unknown> = { version: 1, ruta: c.ruta, hash: c.hash, por: c.por.trim().toLowerCase(), empresa: c.empresa, externo: c.externo, emitido: new Date().toISOString() };
+  return { ...cuerpo, firma: createHmac('sha256', clave).update(`constancia:${canonico(cuerpo)}`, 'utf8').digest('hex') };
+}
+
 export type Accion = 'registrar' | 'estado' | 'nota' | 'expediente' | 'sso_medida' | 'sso_verificar' | 'sso_investigacion' | 'sso_cerrar';
 
 const SENTIDOS = ['entrante', 'saliente', 'interno'];

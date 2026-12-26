@@ -516,3 +516,18 @@ DROP TRIGGER IF EXISTS com_eventos_sin_truncar ON com_eventos;
 CREATE TRIGGER com_eventos_sin_truncar BEFORE TRUNCATE ON com_eventos FOR EACH STATEMENT EXECUTE FUNCTION com_solo_agregar();
 DROP TRIGGER IF EXISTS com_documentos_sin_truncar ON com_documentos;
 CREATE TRIGGER com_documentos_sin_truncar BEFORE TRUNCATE ON com_documentos FOR EACH STATEMENT EXECUTE FUNCTION com_solo_agregar();
+
+-- Auditoría del 26-12-2026 -------------------------------------------------------------------------------------------------
+-- El cuerpo de un correo cuyo envío falló, para reintentarlo (correo.reintentar).
+ALTER TABLE correos ADD COLUMN IF NOT EXISTS texto text;
+-- Ninguna tabla de solo agregar se puede vaciar (antes, solo cinco tenían este candado).
+DO $$
+DECLARE t text;
+BEGIN
+  FOREACH t IN ARRAY ARRAY['comunicaciones', 'com_eventos', 'com_documentos', 'com_correspondencia', 'com_solicitudes', 'com_importaciones', 'hechos',
+                           'habilitaciones', 'vehiculos', 'asistencias', 'personal_versiones', 'eventos_sso', 'sso_acciones', 'charlas', 'permisos',
+                           'pss_versiones', 'atr', 'pss_registros', 'pss_acciones'] LOOP
+    EXECUTE format('DROP TRIGGER IF EXISTS %I ON %I', t || '_sin_truncar', t);
+    EXECUTE format('CREATE TRIGGER %I BEFORE TRUNCATE ON %I FOR EACH STATEMENT EXECUTE FUNCTION com_solo_agregar()', t || '_sin_truncar', t);
+  END LOOP;
+END $$;

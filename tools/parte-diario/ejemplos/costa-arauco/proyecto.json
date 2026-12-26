@@ -173,7 +173,8 @@
       "Terreno o recinto no disponible",
       "Interferencia no catastrada",
       "Otro"
-    ]
+    ],
+    "carpeta": "/CAR/Nucleo/Hechos"
   },
   "personal": {
     "carpeta": "/CAR/Entrada/Personal habilitado",
@@ -207,7 +208,8 @@
     ]
   },
   "sso": {
-    "cola": "/CAR/Nucleo/Colas/SSO"
+    "cola": "/CAR/Nucleo/Colas/SSO",
+    "carpeta": "/CAR/Nucleo/SSO"
   },
   "senalizacion": {
     "cola": "/CAR/Nucleo/Colas/Senalizacion",
@@ -224,6 +226,11 @@
       "retiro": 2
     },
     "sin_gps_umbral": 3,
-    "diferido_dias_habiles": 2
+    "diferido_dias_habiles": 2,
+    "carpeta": "/CAR/Nucleo/Senalizacion"
+  },
+  "constancias": {
+    "carpeta": "/CAR/Nucleo/Constancias",
+    "exigir": true
   }
 }

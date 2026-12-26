@@ -23,7 +23,7 @@ import re
 
 from psycopg.types.json import Jsonb
 
-from . import comunicaciones, correo
+from . import comunicaciones, correo, seguro
 from .dropbox import DropboxError
 
 log = logging.getLogger('parte.sso')
@@ -44,7 +44,7 @@ class SsoError(ValueError):
 def config():
     p = correo.proyecto() or {}
     s = p.get('sso') or {}
-    return {'cola': str(s.get('cola') or '').rstrip('/')}
+    return {'cola': str(s.get('cola') or '').rstrip('/'), 'carpeta': str(s.get('carpeta') or '').rstrip('/')}
 
 
 def _texto(v, campo, maximo, obligatorio=False):
@@ -61,26 +61,29 @@ def _momento(v, campo):
         d = datetime.datetime.fromisoformat(str(v or '').replace('Z', '+00:00'))
     except ValueError:
         raise SsoError('Falta «%s» o no es válida.' % campo)
-    return d if d.tzinfo else d.replace(tzinfo=comunicaciones.CHILE)
+    return seguro.momento_razonable(d if d.tzinfo else d.replace(tzinfo=comunicaciones.CHILE), campo)
 
 
-def _archivos(lista):
+def _archivos(lista, carpeta=None):
     out = []
+    if lista is not None and (not isinstance(lista, list) or len(lista) > 250):
+        raise SsoError('Los archivos del registro no son válidos.')
     for a in lista or []:
-        if not isinstance(a, dict) or not ARCHIVO.match(str(a.get('nombre') or '')) or not str(a.get('ruta') or '').startswith('/'):
+        if not isinstance(a, dict) or not ARCHIVO.match(str(a.get('nombre') or '')):
             raise SsoError('Un archivo del registro no es válido.')
-        out.append({'nombre': a['nombre'], 'ruta': a['ruta'], 'dropbox_id': a.get('dropbox_id'), **({'trabajador': str(a['trabajador'])} if a.get('trabajador') else {})})
+        out.append({'nombre': a['nombre'], 'ruta': seguro.ruta_adjunto(a.get('ruta'), a['nombre'], carpeta),
+                    'dropbox_id': a['dropbox_id'] if isinstance(a.get('dropbox_id'), str) else None, **({'trabajador': str(a['trabajador'])[:64]} if a.get('trabajador') else {})})
     return out
 
 
-def validar(r, habilitados=None):
+def validar(r, habilitados=None, carpeta=None):
     """El registro normalizado. habilitados: {id: trabajador} de la última lista (E3), para la charla."""
     if not isinstance(r, dict) or r.get('version') != 1 or not isinstance(r.get('id'), str) or not ID.match(r['id']):
         raise SsoError('Registro de prevención no reconocido.')
     por = _texto(r.get('registrado_por'), 'registrado por', 200, True).lower()
     base = {'id': r['id'], 'clase': r.get('clase'), 'registrado_por': por, 'zona': _texto(r.get('zona'), 'zona', 20, True),
             'ubicacion': _texto(r.get('ubicacion'), 'ubicación', 20), 'momento': _momento(r.get('momento'), 'hora'),
-            'archivos': _archivos(r.get('archivos')), 'piloto': bool(r.get('piloto')),
+            'archivos': _archivos(r.get('archivos'), carpeta), 'piloto': bool(r.get('piloto')),
             'gps': {k: r['gps'].get(k) for k in ('lat', 'lon', 'accuracy')} if isinstance(r.get('gps'), dict) else None}
     if r.get('clase') == 'incidente':
         if r.get('tipo') not in TIPOS:
@@ -134,7 +137,11 @@ def _enviar(conn, descripcion, texto, evento, folio=None):
                                  descripcion=descripcion, folio=folio)
         return correo.enviar(conn, 'INT', descripcion.upper(), destinatarios, texto, evento)
     except Exception:
-        conn.rollback()
+        # Si la transacción quedó abortada, el registro en curso no se puede guardar: se deshace y se propaga, para que
+        # no quede como «registrado» algo que se perdió. Si no, solo falló el aviso (se reintenta) y el registro sigue.
+        if correo.transaccion_rota(conn):
+            conn.rollback()
+            raise
         log.exception('No se pudo enviar el aviso de prevención.')
         return 'error'
 
@@ -216,17 +223,26 @@ def ingestar(dbx, conn, cfg=None):
                 continue
             raise
         for e in sorted(archivos, key=lambda x: x['name']):
-            datos, _ = dbx.descargar(e['path_display'])
             motivo, resultado = None, {}
             try:
-                r = validar(json.loads(datos.decode('utf-8')), habilitados)
+                datos = seguro.descargar_json(dbx, e)
+                r = validar(json.loads(datos.decode('utf-8')), habilitados, cfg.get('carpeta'))
+                seguro.autor(dbx, datos, r['registrado_por'], r.get('empresa'))
                 folio = registrar(conn, dbx, r)
                 conn.commit()
                 resultado = {'estado': 'registrado', 'folio': folio}
                 n += 1
-            except (ValueError, UnicodeDecodeError) as err:
+            except (ValueError, UnicodeDecodeError, RecursionError) as err:
                 conn.rollback()
-                motivo = str(err) if isinstance(err, (SsoError, comunicaciones.LibroError)) else 'El archivo no es un JSON válido.'
+                motivo = str(err) if isinstance(err, (SsoError, comunicaciones.LibroError, seguro.RegistroInseguro)) else 'El archivo no es un JSON válido.'
+            except DropboxError:
+                conn.rollback()
+                raise                      # Dropbox no responde: se reintenta en el próximo ciclo
+            except Exception as err:       # un archivo que no se puede procesar no debe detener la cola para siempre
+                conn.rollback()
+                log.exception('%s no se pudo procesar.', e['name'])
+                motivo = 'El registro no se pudo procesar (%s).' % type(err).__name__
+            if motivo:
                 resultado = {'estado': 'rechazado', 'motivo': motivo}
                 log.warning('Prevención: %s rechazado: %s', e['name'], motivo)
                 correo.avisar_falla(conn, 'PREVENCION', '%s no se registró: %s' % (e['name'], motivo))

@@ -30,7 +30,7 @@ import re
 
 from psycopg.types.json import Jsonb
 
-from . import correo, plazos
+from . import correo, plazos, seguro
 from .dropbox import DropboxError
 
 log = logging.getLogger('parte.libro')
@@ -45,7 +45,7 @@ ESTADOS = {
     'interno': ['Registrada', CERRADO],
 }
 FOLIO_COAR = re.compile(r'^[A-Za-z0-9][A-Za-z0-9/._-]{0,40}$')
-CHILE = datetime.timezone(datetime.timedelta(hours=-3))  # solo para mostrar; las fechas límite se comparan por día
+CHILE = plazos.CHILE  # America/Santiago, con su cambio de hora
 
 
 class LibroError(ValueError):
@@ -488,6 +488,8 @@ def avisos_origen_mop(conn, cfg=None):
                               AND NOT EXISTS (SELECT 1 FROM correos k WHERE k.evento = 'origen_mop:' || c.folio)""").fetchall()
     for f in filas:
         o = f['relaciones']['origen_mop']
+        if not isinstance(o, dict) or not all(isinstance(o.get(k), str) for k in ('tipo', 'fecha_acto', 'fecha_comunicacion_coar', 'medio', 'efecto')):
+            continue  # un origen MOP incompleto no se avisa (y no detiene a los demás); el folio lo muestra la Intranet
         texto = ('Llegó por COAR un acto del MOP o del Inspector Fiscal.\nFolio: %s\nActo: %s%s, del %s\nComunicación de COAR: %s, %s'
                  '\nEl plazo corre desde el %s (cl. 36.1)%s%s%s\n\nRelaciónalo con el hecho, la orden, la multa o la variación que '
                  'corresponda, en «Comunicaciones» de la Intranet.' % (
@@ -626,7 +628,7 @@ def validar_solicitud(s, clave=None):
     k = clave if clave is not None else clave_firma()
     if len(k) < 32:
         return 'El servicio no tiene la clave para verificar solicitudes (PARTE_PANEL_TOKEN).'
-    if not isinstance(s.get('firma'), str) or not hmac.compare_digest(s['firma'], firma(s, k)):
+    if not isinstance(s.get('firma'), str) or not hmac.compare_digest(s['firma'].encode('utf-8', 'replace'), firma(s, k).encode()):
         return 'La firma de la solicitud no es válida.'
     if s.get('accion') not in ('registrar', 'estado', 'nota', 'expediente', 'sso_medida', 'sso_verificar', 'sso_investigacion', 'sso_cerrar',
                                'pss_plan', 'pss_atr', 'pss_anular_atr', 'pss_cerrar'):
@@ -687,11 +689,12 @@ def ingestar(dbx, conn, cfg=None):
     n = 0
     for e in sorted(archivos, key=lambda x: x['name']):
         nombre, ruta = e['name'], e['path_display']
-        datos, _ = dbx.descargar(ruta)
         try:
-            s = json.loads(datos.decode('utf-8'))
+            s = json.loads(seguro.descargar_json(dbx, e).decode('utf-8'))
             motivo = validar_solicitud(s)
-        except (ValueError, UnicodeDecodeError):
+        except seguro.RegistroInseguro as err:
+            s, motivo = None, str(err)
+        except (ValueError, UnicodeDecodeError, RecursionError):
             s, motivo = None, 'El archivo no es un JSON válido.'
         if not motivo:
             try:
@@ -701,6 +704,13 @@ def ingestar(dbx, conn, cfg=None):
             except LibroError as err:
                 conn.rollback()
                 motivo = str(err)
+            except DropboxError:
+                conn.rollback()
+                raise                      # Dropbox no responde: se reintenta en el próximo ciclo
+            except Exception as err:       # un archivo que no se puede procesar no debe detener la cola para siempre
+                conn.rollback()
+                log.exception('Libro: %s no se pudo procesar.', nombre)
+                motivo = 'La solicitud no se pudo procesar (%s).' % type(err).__name__
         if motivo:
             resultado = {'estado': 'rechazado', 'motivo': motivo}
             log.warning('Libro: %s rechazada: %s', nombre, motivo)
@@ -725,18 +735,23 @@ def pasada(dbx, conn):
     cfg = config()
     if not cfg['cola']:
         return
-    ingestar(dbx, conn, cfg)
-    from . import correspondencia
-    correspondencia.pasada(dbx, conn)
-    avisos_origen_mop(conn, cfg)
-    for folio, antes, ahora_ in recalcular_plazos(conn, cfg):
-        log.info('Libro: el plazo de %s pasa del %s al %s (tabla de feriados vigente).', folio, antes, ahora_)
-    marcadas = marcar_vencidas(conn)
-    conn.commit()
-    if marcadas:
-        log.info('Libro: vencidas %s', ', '.join(marcadas))
-    alertas(conn, cfg=cfg)
-    from . import hechos, expediente
-    hechos.pasada(dbx, conn)
-    expediente.importar(dbx, conn)
-    expediente.aviso_estado_de_pago(conn)
+    from . import correspondencia, hechos, expediente
+
+    def plazos_al_dia():
+        for folio, antes, ahora_ in recalcular_plazos(conn, cfg):
+            log.info('Libro: el plazo de %s pasa del %s al %s (tabla de feriados vigente).', folio, antes, ahora_)
+        marcadas = marcar_vencidas(conn)
+        conn.commit()
+        if marcadas:
+            log.info('Libro: vencidas %s', ', '.join(marcadas))
+
+    # Cada etapa por separado: una que falle (un archivo malo, Dropbox caído) no deja sin correr «Vencida» ni las alertas.
+    for nombre, etapa in (('cola', lambda: ingestar(dbx, conn, cfg)), ('correspondencia', lambda: correspondencia.pasada(dbx, conn)),
+                          ('origen MOP', lambda: avisos_origen_mop(conn, cfg)), ('plazos', plazos_al_dia), ('alertas', lambda: alertas(conn, cfg=cfg)),
+                          ('hechos', lambda: hechos.pasada(dbx, conn)), ('importación', lambda: expediente.importar(dbx, conn)),
+                          ('estado de pago', lambda: expediente.aviso_estado_de_pago(conn))):
+        try:
+            etapa()
+        except Exception:
+            conn.rollback()
+            log.exception('Libro: la etapa «%s» falló; las demás siguen y esta se reintenta en el próximo ciclo.', nombre)

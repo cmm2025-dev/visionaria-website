@@ -6,8 +6,9 @@ import { emailInAllowlists } from '@/lib/session';
 import { evidenciasBase, getProject, hasProjectRole, senalizacionDe, type Project } from '@/lib/projects';
 import {
   evidenciasAlias, evidenciasLevantamientoQueue, evidenciasParteQueue, evidenciasPilotMode, evidenciasRoot, mintDropboxToken,
-  prepararSubida, raizSegura, rutaProhibida,
+  prepararSubida, raizSegura, rutaProhibida, subirArchivoNuevo, DropboxServerError,
 } from '@/lib/dropboxServer';
+import { constanciaFirmada } from '@/lib/libroSolicitudes';
 import type { AccesoEvidencias } from '@/lib/evidenciasAuth';
 import { getPanelSnapshot } from '@/lib/panelStore';
 import { guardarLatido, leerLatido } from '@/lib/latidos';
@@ -188,7 +189,7 @@ export async function archivoApp(req: NextRequest, slug: string, file: string) {
 
   let body: string | Buffer;
   let tipo: string;
-  if (CODIGO[file]) {
+  if (Object.hasOwn(CODIGO, file)) {
     body = readFileSync(path.join(ASSETS_DIR, file));
     tipo = CODIGO[file];
   } else if (file === 'catalogue.json' && project.evidencias.estadoNucleo) {
@@ -280,7 +281,7 @@ export async function configApp(req: NextRequest, slug: string) {
       hechosQueue: `${raiz}/${project.evidencias.hechos!.cola.replace(/^\/+|\/+$/g, '')}`,
       hechosFolder: `${raiz}/${project.evidencias.hechos!.carpeta.replace(/^\/+|\/+$/g, '')}`,
     } : {}),
-  });
+  }, { headers: { 'Cache-Control': 'private, no-store' } });
 }
 
 /** Who registers hechos e instrucciones: the project's field staff and management, never an external account. */
@@ -303,7 +304,7 @@ export async function tokenDropbox(req: NextRequest, slug: string) {
   if (!(await requireEvidenciasTech(req, project))) return sinAcceso();
   try {
     const { token, expiresAt, pathRoot } = await mintDropboxToken(project);
-    return NextResponse.json({ token, expiresAt, pathRoot });
+    return NextResponse.json({ token, expiresAt, pathRoot }, { headers: { 'Cache-Control': 'no-store' } });
   } catch (err) {
     return NextResponse.json({ error: err instanceof Error ? err.message : 'dropbox_not_configured' }, { status: 503 });
   }
@@ -502,13 +503,34 @@ export async function subidaApp(req: NextRequest, slug: string) {
   if (!/^[0-9a-f]{64}$/.test(hash)) return NextResponse.json({ error: 'Falta la huella del archivo.' }, { status: 400 });
   const motivo = (await raizSegura(project)) ? await motivoRutaSubida(project, acceso, ruta) : 'La raíz del proyecto está en una carpeta prohibida.';
   if (motivo) {
-    console.warn(`${project.slug}: subida rechazada a ${acceso.email}: ${motivo} (${ruta.slice(0, 200)})`);
+    console.warn(`${project.slug}: subida rechazada a ${acceso.email}: ${motivo} (${ruta.slice(0, 200).replace(/[\u0000-\u001f\u007f]/g, '?')})`);
     return NextResponse.json({ error: motivo }, { status: 403 });
   }
   try {
-    return NextResponse.json(await prepararSubida(project, ruta, hash), { headers: { 'Cache-Control': 'no-store' } });
+    const estado = await prepararSubida(project, ruta, hash);
+    if (estado.estado === 'enlace' && project.evidencias.constancias && ruta.toLowerCase().endsWith('.json')) await dejarConstancia(project, acceso, ruta, hash);
+    return NextResponse.json(estado, { headers: { 'Cache-Control': 'no-store' } });
   } catch (error) {
     return NextResponse.json({ error: error instanceof Error ? error.message : 'dropbox_unavailable' }, { status: 503 });
+  }
+}
+
+/**
+ * Before the link of a queue record is handed out, the server leaves in Dropbox who asked for it (signed with the
+ * project's panel token, which no phone has). Named by the record's content hash: the same record asked twice is the
+ * same file. Without it the link is not issued.
+ */
+async function dejarConstancia(project: ConEvidencias, acceso: AccesoEvidencias, ruta: string, hash: string): Promise<void> {
+  const clave = project.panel ? process.env[project.panel.tokenEnv] ?? '' : '';
+  if (clave.length < 32) throw new Error('El proyecto no tiene su token del panel: no se puede dejar constancia de la subida.');
+  const raiz = evidenciasRoot(project);
+  const destino = `${raiz}/${project.evidencias.constancias!.replace(/^\/+|\/+$/g, '')}/${hash}.json`;
+  const c = constanciaFirmada({ ruta, hash, por: acceso.email, empresa: acceso.externo ? acceso.persona?.empresa ?? null : null, externo: acceso.externo }, clave);
+  try {
+    await subirArchivoNuevo(project, destino, JSON.stringify(c, null, 1));
+  } catch (error) {
+    // Already there: an earlier request for the same content. The first one stands.
+    if (!(error instanceof DropboxServerError && error.status === 409)) throw error;
   }
 }
 

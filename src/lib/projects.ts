@@ -130,6 +130,11 @@ export interface EvidenciasConfig {
   verTodo: string[];
   /** Capture by stages with guided shots and the project's own photo names (see CapturaPorEtapas). */
   capturaPorEtapas?: CapturaPorEtapas;
+  /**
+   * Folder (relative to the root) where the server leaves a signed record of who asked to upload each queue record
+   * (see constanciaDeSubida). The office service takes the author from there, not from what the phone wrote.
+   */
+  constancias?: string;
   /** Dropbox folders the app and the server never read or write, whatever the configuration says. */
   rutasProhibidas?: string[];
   /**
@@ -364,6 +369,8 @@ export const PROJECTS: Project[] = [
       // account cannot reach them either; this is the second lock.
       rutasProhibidas: ['/Proyectos/2026-Sala_CostaArauco', '/Proyectos/2026-CAR_OPERACIONES'],
       soloEnlaces: true,
+      // The same folder as «constancias.carpeta» in the service's proyecto.json.
+      constancias: 'Nucleo/Constancias',
       // The same queue as «sso» in the service's proyecto.json; types and permits from listas.json of the handoff. The
       // checklist items are a proposal for Prevención to confirm.
       sso: {
