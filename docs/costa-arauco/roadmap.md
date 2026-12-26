@@ -16,7 +16,7 @@ Las fechas objetivo son las del traspaso; las de las fases son internas de desar
 |---|---|---|---|
 | E0 · Varios proyectos y acceso acotado | 08-01-2027 | 🔄 código listo; falta la cuenta técnica y los permisos en Dropbox | 5/6 fases |
 | E1 · CAR base y terreno externo | Piloto semana del 11-01-2027 | 🔄 web en producción; falta servicio y prueba real | 5/7 fases |
-| E2 · Comunicaciones, plazos, hechos e instrucciones | 15-02-2027 | 🔄 en curso | 2/7 fases |
+| E2 · Comunicaciones, plazos, hechos e instrucciones | 15-02-2027 | ✅ publicado 25-12-2026 | 7/7 fases |
 | E3 · Personal habilitado | 15-02-2027 | ✅ publicado 26-12-2026 | 4/4 fases |
 | E4 · Prevención e incidentes | 15-03-2027 | ✅ publicado 26-12-2026 | 4/4 fases |
 | E5 · Señalización y segregación | 15-03-2027 | ⏳ | 0/4 fases |
