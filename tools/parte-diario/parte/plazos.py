@@ -28,6 +28,17 @@ UNIDADES = ('dias_habiles', 'dias_corridos', 'antes_de', 'inmediato', 'mismo_dia
 UMBRAL_AMARILLO, UMBRAL_ROJO = 5, 2
 
 
+def _zona_chile():
+    try:
+        from zoneinfo import ZoneInfo
+        return ZoneInfo('America/Santiago')
+    except Exception:  # sin tzdata en la máquina: hora de verano fija, como antes
+        return datetime.timezone(datetime.timedelta(hours=-3))
+
+
+CHILE = _zona_chile()
+
+
 class PlazoError(ValueError):
     pass
 
@@ -97,7 +108,8 @@ def _fecha(v, campo):
     if v is None:
         raise PlazoError('Este plazo necesita «%s».' % campo)
     if isinstance(v, datetime.datetime):
-        return v.date()
+        # El día es el de Chile: un hecho a las 21:30 con la hora en UTC («…Z») no cae en el día siguiente.
+        return (v.astimezone(CHILE) if v.tzinfo else v).date()
     if isinstance(v, datetime.date):
         return v
     return datetime.date.fromisoformat(str(v))
@@ -163,6 +175,8 @@ def calcular(definicion, gatillo, feriados, evento=None, fijada=None):
         notas.append('El mismo día.')
     elif unidad == 'fijado_por_documento':
         limite = _fecha(fijada, 'la fecha que fija el documento')
+        if abs((limite - datetime.date.today()).days) > 3660:
+            raise PlazoError('La fecha que fija el documento está a más de diez años.')
     elif unidad == 'mensual':
         limite = ultimo_habil_del_mes(base.year, base.month, feriados)
     elif unidad == 'estado_de_pago_siguiente':

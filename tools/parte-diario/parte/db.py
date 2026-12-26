@@ -10,15 +10,53 @@ from psycopg.types.json import Jsonb
 AQUI = os.path.dirname(os.path.abspath(__file__))
 
 
-def conectar():
-    dsn = os.environ.get('PARTE_DB') or 'postgresql://parte:parte@localhost:5432/parte'
-    return psycopg.connect(dsn, row_factory=dict_row, autocommit=False)
+def dsn(servicio=False):
+    """La conexión. servicio: con el rol parte_servicio, si está configurado (PARTE_DB_SERVICIO_PASSWORD)."""
+    base = os.environ.get('PARTE_DB') or 'postgresql://parte:parte@localhost:5432/parte'
+    clave = os.environ.get('PARTE_DB_SERVICIO_PASSWORD')
+    if not (servicio and clave):
+        return base
+    from psycopg.conninfo import conninfo_to_dict, make_conninfo
+    return make_conninfo(**{**conninfo_to_dict(base), 'user': ROL_SERVICIO, 'password': clave})
+
+
+def conectar(servicio=False):
+    return psycopg.connect(dsn(servicio), row_factory=dict_row, autocommit=False)
+
+
+ROL_SERVICIO = 'parte_servicio'
 
 
 def migrar(conn):
     with open(os.path.join(AQUI, '..', 'schema.sql'), encoding='utf-8') as f:
         conn.execute(f.read())
     conn.commit()
+    rol_de_servicio(conn)
+
+
+def rol_de_servicio(conn, clave=None):
+    """Separa quién es dueño del esquema de quién lo usa a diario. Los disparadores impiden modificar o borrar las tablas
+    de solo agregar, pero el dueño de las tablas puede quitar un disparador. Con PARTE_DB_SERVICIO_PASSWORD, `migrar`
+    (que corre como dueño) crea el rol `parte_servicio`, que lee y escribe filas pero no es dueño de nada: no puede
+    quitar ni desactivar disparadores, vaciar tablas ni cambiar el esquema. El ciclo del servicio se conecta con él."""
+    from psycopg import sql
+    clave = clave if clave is not None else os.environ.get('PARTE_DB_SERVICIO_PASSWORD')
+    if not clave:
+        return False
+    rol = sql.Identifier(ROL_SERVICIO)
+    if conn.execute('SELECT 1 FROM pg_roles WHERE rolname=%s', (ROL_SERVICIO,)).fetchone():
+        conn.execute(sql.SQL('ALTER ROLE {} LOGIN NOSUPERUSER NOCREATEDB NOCREATEROLE PASSWORD {}').format(rol, sql.Literal(clave)))
+    else:
+        conn.execute(sql.SQL('CREATE ROLE {} LOGIN NOSUPERUSER NOCREATEDB NOCREATEROLE PASSWORD {}').format(rol, sql.Literal(clave)))
+    base = conn.execute('SELECT current_database() AS d').fetchone()['d']
+    conn.execute(sql.SQL('GRANT CONNECT ON DATABASE {} TO {}').format(sql.Identifier(base), rol))
+    for orden in ('GRANT USAGE ON SCHEMA public TO {}', 'REVOKE CREATE ON SCHEMA public FROM {}',
+                  'REVOKE ALL ON ALL TABLES IN SCHEMA public FROM {}',
+                  'GRANT SELECT, INSERT, UPDATE, DELETE ON ALL TABLES IN SCHEMA public TO {}',
+                  'GRANT USAGE, SELECT ON ALL SEQUENCES IN SCHEMA public TO {}'):
+        conn.execute(sql.SQL(orden).format(rol))
+    conn.commit()
+    return True
 
 
 def evento(conn, tipo, comuna=None, registro_id=None, quien=None, **detalle):

@@ -13,8 +13,8 @@ let ctx=null,clase='hecho',archivos=[],registros=[],enviando=false,urls=[];
 
 function base(){return new Promise((ok,mal)=>{const r=indexedDB.open(DB,1);r.onupgradeneeded=()=>r.result.createObjectStore('hechos',{keyPath:'id'});r.onsuccess=()=>ok(r.result);r.onerror=()=>mal(r.error);});}
 async function todos(){const d=await base();return new Promise((ok,mal)=>{const q=d.transaction('hechos').objectStore('hechos').getAll();q.onsuccess=()=>ok(q.result);q.onerror=()=>mal(q.error);});}
-async function guardar(r){const d=await base();return new Promise((ok,mal)=>{const t=d.transaction('hechos','readwrite');t.objectStore('hechos').put(r);t.oncomplete=()=>ok();t.onerror=()=>mal(t.error);});}
-async function borrar(id){const d=await base();return new Promise((ok,mal)=>{const t=d.transaction('hechos','readwrite');t.objectStore('hechos').delete(id);t.oncomplete=()=>ok();t.onerror=()=>mal(t.error);});}
+async function guardar(r){const d=await base();return new Promise((ok,mal)=>{const t=d.transaction('hechos','readwrite');t.objectStore('hechos').put(r);t.oncomplete=()=>ok();t.onerror=()=>mal(t.error);t.onabort=()=>mal(t.error??new Error('No queda espacio en este dispositivo.'));});}
+async function borrar(id){const d=await base();return new Promise((ok,mal)=>{const t=d.transaction('hechos','readwrite');t.objectStore('hechos').delete(id);t.oncomplete=()=>ok();t.onerror=()=>mal(t.error);t.onabort=()=>mal(t.error??new Error('No queda espacio en este dispositivo.'));});}
 
 const ahoraLocal=()=>{const d=new Date(),p=new Intl.DateTimeFormat('en-CA',{timeZone:'America/Santiago',year:'numeric',month:'2-digit',day:'2-digit',hour:'2-digit',minute:'2-digit',hourCycle:'h23'}).formatToParts(d),g=t=>p.find(x=>x.type===t).value;return `${g('year')}-${g('month')}-${g('day')}T${g('hour')}:${g('minute')}`;};
 // A local date-time from the form, as Chile's offset at that moment (Santiago changes offset during the year).
@@ -121,6 +121,8 @@ export async function enviarHechos(){
   try{
     for(const r of await todos()){
       if(r.estado==='enviado')continue;
+      // A record another account saved on this phone is never sent under this session.
+      if(r.registrado_por&&ctx.config().email&&r.registrado_por!==ctx.config().email){if(!r.error?.startsWith('Lo registró')){r.error=`Lo registró ${r.registrado_por}: se envía cuando esa cuenta abra la aplicación en este teléfono.`;await guardar(r);}continue;}
       try{
         for(const a of r.archivos){if(a.enviado)continue;const res=await dropbox.subirPorEnlace(a.ruta,a.blob,await dropbox.contentHash(a.blob));if(res.estado==='conflicto')throw new Error(`Ya hay otro archivo con el nombre ${a.nombre}.`);a.dropbox_id=res.id??null;a.enviado=true;await guardar(r);}
         const {cola,estado,guardado,error:_e,...cuerpo}=r;void estado;void guardado;void _e;
@@ -135,8 +137,11 @@ export async function enviarHechos(){
   }finally{enviando=false;await pintarMios();}
 }
 
+let nPendientes=0;
+/** Records of this module still on the phone (for the app's pending count and the office heartbeat). */
+export const pendientesHechos=()=>nPendientes;
 async function pintarMios(){
-  registros=(await todos().catch(()=>[])).sort((a,b)=>b.guardado.localeCompare(a.guardado));
+  registros=(await todos().catch(()=>[])).sort((a,b)=>b.guardado.localeCompare(a.guardado));nPendientes=registros.filter(r=>r.estado!=='enviado').length;
   $('hechos-mios').innerHTML=registros.length?registros.map(r=>`<article class="record"><div class="record-top"><div><h3>${r.clase==='hecho'?esc(r.hecho.tipo):`Instrucción ${esc(r.instruccion.forma)} de ${esc(r.instruccion.quien)}`}</h3>
    <div class="record-meta">${esc(r.zona)}${r.ubicaciones.length?' · '+esc(r.ubicaciones.join(', ')):''} · ${fechaHora(r.clase==='hecho'?r.hecho.inicio:r.instruccion.recibida)} · ${r.archivos.length} archivo(s)${r.piloto?' · Prueba':''}</div></div>
    <span class="status ${r.estado==='enviado'?'sent':r.error?'error':''}">${r.estado==='enviado'?'Enviado al servicio':'Pendiente de envío'}</span></div>

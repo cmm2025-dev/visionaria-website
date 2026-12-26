@@ -12,7 +12,11 @@ let ctx=null,lista=null,vista='asistencia',enviando=false;
 const empresaCarpeta=e=>String(e).normalize('NFD').replace(/[\u0300-\u036f]/g,'').replace(/[^A-Za-z0-9]+/g,'-').replace(/^-|-$/g,'');
 const fecha=iso=>iso?iso.slice(0,10).split('-').reverse().join('-'):'—';
 const pendientes=()=>{try{return JSON.parse(localStorage.getItem(PENDIENTES)||'[]');}catch{return [];}};
-const guardarPendientes=p=>{try{localStorage.setItem(PENDIENTES,JSON.stringify(p));}catch{}};
+const guardarPendientes=p=>{try{localStorage.setItem(PENDIENTES,JSON.stringify(p));return true;}catch{return false;}};
+/** Attendance records still on the phone (for the app's pending count and the office heartbeat). */
+export const pendientesAsistencia=()=>pendientes().filter(r=>!r.enviado).length;
+/** Forgets the downloaded list (another account opened the app on this phone). */
+export const olvidarLista=()=>{try{localStorage.removeItem(LISTA);}catch{}lista=null;};
 const COLOR={Habilitado:'sent','Por vencer':'',Bloqueado:'error'};
 
 export async function setupPersonal(c){
@@ -91,7 +95,9 @@ async function registrar(){
   const gps=await requestFix();
   const r={version:1,id:randomId(),empresa:$('pa-empresa').value,zona:$('pa-zona').value,ubicacion:$('pa-ubicacion').value||null,momento:new Date().toISOString(),trabajadores:ids,registrado_por:cfg.email,gps:gps?{lat:gps.lat,lon:gps.lon,accuracy:gps.accuracy}:null,piloto:!!cfg.pilot};
   r.ruta=`${cfg.asistenciaQueue}${cfg.pilot?'/_PILOTO':''}/${r.zona}/${empresaCarpeta(r.empresa)}/${r.id}.json`;
-  guardarPendientes([r,...pendientes()].slice(0,200));
+  // Never drops a record that has not been sent: only sent ones are trimmed. A failed write is said, not hidden.
+  const previos=pendientes(),conservar=[...previos.filter(x=>!x.enviado),...previos.filter(x=>x.enviado).slice(0,100)];
+  if(!guardarPendientes([r,...conservar])){$('pa-guardar').disabled=false;return error('No se pudo guardar en este teléfono (sin espacio). Libera espacio y vuelve a intentarlo.');}
   $('pa-trabajadores').querySelectorAll('input:checked').forEach(i=>{i.checked=false;});
   $('pa-guardar').disabled=false;ctx.toast('Asistencia guardada en este teléfono. Enviando…');pintarPendientes();
   if(navigator.onLine)await enviarAsistencia();
@@ -100,13 +106,15 @@ async function registrar(){
 export async function enviarAsistencia(){
   if(enviando||!dropbox.porEnlace())return;enviando=true;
   try{
-    const p=pendientes();
-    for(const r of p){
+    // The list is read again before each write and only this record is touched: a record saved while another one was
+    // uploading (or in another tab) used to be overwritten and lost.
+    const marcar=(id,cambio)=>guardarPendientes(pendientes().map(x=>x.id===id?{...x,...cambio}:x));
+    for(const r of pendientes()){
       if(r.enviado)continue;
+      if(r.registrado_por&&ctx.config().email&&r.registrado_por!==ctx.config().email){marcar(r.id,{error:`Lo registró ${r.registrado_por}: se envía cuando esa cuenta abra la aplicación en este teléfono.`});continue;}
       try{const {ruta,enviado:_e,error:_x,...cuerpo}=r;void _e;void _x;const blob=new Blob([JSON.stringify(cuerpo,null,1)],{type:'application/json'});
-        const res=await dropbox.subirPorEnlace(ruta,blob,await dropbox.contentHash(blob));if(res.estado==='conflicto')throw new Error('Ya hay otro registro con este identificador.');r.enviado=true;r.error='';}
-      catch(err){r.error=err.message;}
-      guardarPendientes(p);
+        const res=await dropbox.subirPorEnlace(ruta,blob,await dropbox.contentHash(blob));if(res.estado==='conflicto')throw new Error('Ya hay otro registro con este identificador.');marcar(r.id,{enviado:true,error:''});}
+      catch(err){marcar(r.id,{error:err.message});}
     }
   }finally{enviando=false;pintarPendientes();}
 }

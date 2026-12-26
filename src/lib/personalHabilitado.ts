@@ -27,12 +27,32 @@ export async function listaHabilitados(project: Project): Promise<ListaHabilitad
   let lista: ListaHabilitados | null = previo?.lista ?? null;
   try {
     const leida = (await leerJsonDropbox(project, `${raiz}/${p.estado.replace(/^\/+/, '')}`)) as ListaHabilitados | null;
-    if (leida && Array.isArray(leida.trabajadores) && Array.isArray(leida.vehiculos)) lista = leida;
+    if (leida && Array.isArray(leida.trabajadores) && Array.isArray(leida.vehiculos)) lista = soloLoPermitido(leida);
   } catch (error) {
     if (!previo) console.warn(`${project.slug}: no se pudo leer la lista de habilitados (${error instanceof Error ? error.message : error}).`);
   }
   cache.set(project.slug, { lista, hasta: Date.now() + (lista ? 5 * 60_000 : 60_000) });
   return lista;
+}
+
+const texto = (v: unknown, max = 160) => (typeof v === 'string' ? v.slice(0, max) : '');
+const textos = (v: unknown) => (Array.isArray(v) ? v.filter((x): x is string => typeof x === 'string').map(x => x.slice(0, 80)) : []);
+const ESTADOS = ['Habilitado', 'Por vencer', 'Bloqueado'];
+const estado = (v: unknown) => (ESTADOS.includes(v as string) ? v as Trabajador['estado'] : 'Bloqueado');
+
+/**
+ * Only the fields a phone may get, whatever the published file brings: if a column with personal data ever slipped
+ * into it (a RUT, a document), it stops here. Name, company, role, zones, tasks, validity, status and generic reason.
+ */
+function soloLoPermitido(l: ListaHabilitados): ListaHabilitados {
+  return {
+    trabajadores: l.trabajadores.filter(t => t && typeof t === 'object').map(t => ({ id: texto(t.id, 64), nombre: texto(t.nombre), empresa: texto(t.empresa, 80),
+      cargo: texto(t.cargo), zonas: textos(t.zonas), tareas: textos(t.tareas), vigente_hasta: texto(t.vigente_hasta, 10), estado: estado(t.estado), motivo: texto(t.motivo) || null })),
+    vehiculos: l.vehiculos.filter(v => v && typeof v === 'object').map(v => ({ patente: texto(v.patente, 12), tipo: texto(v.tipo, 80), empresa: texto(v.empresa, 80),
+      zonas: textos(v.zonas), vigente_hasta: texto(v.vigente_hasta, 10), estado: estado(v.estado), motivo: texto(v.motivo) || null })),
+    empresas: textos(l.empresas), calculado: texto(l.calculado, 40),
+    ...(l.origen && typeof l.origen === 'object' ? { origen: { archivo: texto(l.origen.archivo), publicada: texto(l.origen.publicada, 10) } } : {}),
+  };
 }
 
 /** What a person may see: staff, everything (with the generic reason); an external account, its company and zones only. */

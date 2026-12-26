@@ -41,6 +41,11 @@ def _base_nueva():
     return nombre, URL.replace('/postgres', '/' + nombre, 1)
 
 
+# Las pruebas usan fechas fijas de 2027: el reloj con que se juzga si la hora de un registro es creíble va después.
+from parte import seguro as _seguro  # noqa: E402
+_seguro.RELOJ = lambda: datetime.datetime(2028, 1, 1, tzinfo=datetime.timezone.utc)
+
+
 @unittest.skipUnless(URL, 'Sin PARTE_DB_PRUEBA: pruebas del libro contra PostgreSQL saltadas.')
 class Base(unittest.TestCase):
     @classmethod

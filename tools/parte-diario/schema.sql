@@ -410,6 +410,60 @@ CREATE TABLE IF NOT EXISTS sso_avisos (
   resultado       text,
   enviado_en      timestamptz NOT NULL DEFAULT clock_timestamp()
 );
+-- Señalización y segregación (E5): planes con versiones, autorizaciones de trabajo en ruta, registros de terreno,
+-- cierres y anulaciones (con motivo) y avisos. Todo de solo agregar.
+CREATE TABLE IF NOT EXISTS pss_versiones (
+  id              bigserial PRIMARY KEY,
+  plan            text NOT NULL,                -- PSS-<ubicación>-<n>
+  version         integer NOT NULL,
+  ubicacion       text NOT NULL,
+  zona            text NOT NULL,
+  datos           jsonb NOT NULL,               -- ficha del plan (§6.3); desde la 2, con el motivo del cambio
+  por             text NOT NULL,
+  solicitud_id    text UNIQUE,
+  registrado_en   timestamptz NOT NULL DEFAULT clock_timestamp(),
+  huella          text NOT NULL,
+  UNIQUE (plan, version)
+);
+CREATE TABLE IF NOT EXISTS atr (
+  id              text PRIMARY KEY,
+  plan            text NOT NULL,
+  version         integer NOT NULL,             -- la versión del plan que autoriza
+  numero          text NOT NULL,                -- el de COAR
+  desde           date NOT NULL,
+  hasta           date NOT NULL,
+  folio           text REFERENCES comunicaciones (folio),
+  por             text NOT NULL,
+  solicitud_id    text UNIQUE,
+  registrado_en   timestamptz NOT NULL DEFAULT clock_timestamp(),
+  FOREIGN KEY (plan, version) REFERENCES pss_versiones (plan, version)
+);
+CREATE TABLE IF NOT EXISTS pss_registros (
+  id              text PRIMARY KEY,
+  plan            text NOT NULL,
+  version_plan    integer NOT NULL,
+  clase           text NOT NULL CHECK (clase IN ('instalacion', 'inspeccion', 'incidencia', 'retiro')),
+  datos           jsonb NOT NULL,
+  completa        boolean NOT NULL,             -- instalación sin «no cumple», con las fotos mínimas y de la versión vigente
+  momento         timestamptz NOT NULL,
+  registrado_por  text NOT NULL,
+  recibido_en     timestamptz NOT NULL DEFAULT clock_timestamp(),
+  huella          text NOT NULL
+);
+CREATE TABLE IF NOT EXISTS pss_acciones (
+  id              bigserial PRIMARY KEY,
+  plan            text NOT NULL,
+  clase           text NOT NULL CHECK (clase IN ('anular_atr', 'cierre')),
+  detalle         jsonb NOT NULL,               -- siempre con el motivo
+  por             text NOT NULL,
+  solicitud_id    text UNIQUE,
+  registrado_en   timestamptz NOT NULL DEFAULT clock_timestamp()
+);
+CREATE TABLE IF NOT EXISTS pss_avisos (
+  clave           text PRIMARY KEY,
+  resultado       text,
+  enviado_en      timestamptz NOT NULL DEFAULT clock_timestamp()
+);
 CREATE OR REPLACE FUNCTION com_solo_agregar() RETURNS trigger LANGUAGE plpgsql AS $$
 BEGIN
   RAISE EXCEPTION 'El libro de comunicaciones es de solo agregar: % en % no está permitido.', TG_OP, TG_TABLE_NAME;
@@ -448,9 +502,32 @@ DROP TRIGGER IF EXISTS charlas_solo_agregar ON charlas;
 CREATE TRIGGER charlas_solo_agregar BEFORE UPDATE OR DELETE ON charlas FOR EACH ROW EXECUTE FUNCTION com_solo_agregar();
 DROP TRIGGER IF EXISTS permisos_solo_agregar ON permisos;
 CREATE TRIGGER permisos_solo_agregar BEFORE UPDATE OR DELETE ON permisos FOR EACH ROW EXECUTE FUNCTION com_solo_agregar();
+DROP TRIGGER IF EXISTS pss_versiones_solo_agregar ON pss_versiones;
+CREATE TRIGGER pss_versiones_solo_agregar BEFORE UPDATE OR DELETE ON pss_versiones FOR EACH ROW EXECUTE FUNCTION com_solo_agregar();
+DROP TRIGGER IF EXISTS atr_solo_agregar ON atr;
+CREATE TRIGGER atr_solo_agregar BEFORE UPDATE OR DELETE ON atr FOR EACH ROW EXECUTE FUNCTION com_solo_agregar();
+DROP TRIGGER IF EXISTS pss_registros_solo_agregar ON pss_registros;
+CREATE TRIGGER pss_registros_solo_agregar BEFORE UPDATE OR DELETE ON pss_registros FOR EACH ROW EXECUTE FUNCTION com_solo_agregar();
+DROP TRIGGER IF EXISTS pss_acciones_solo_agregar ON pss_acciones;
+CREATE TRIGGER pss_acciones_solo_agregar BEFORE UPDATE OR DELETE ON pss_acciones FOR EACH ROW EXECUTE FUNCTION com_solo_agregar();
 DROP TRIGGER IF EXISTS comunicaciones_sin_truncar ON comunicaciones;
 CREATE TRIGGER comunicaciones_sin_truncar BEFORE TRUNCATE ON comunicaciones FOR EACH STATEMENT EXECUTE FUNCTION com_solo_agregar();
 DROP TRIGGER IF EXISTS com_eventos_sin_truncar ON com_eventos;
 CREATE TRIGGER com_eventos_sin_truncar BEFORE TRUNCATE ON com_eventos FOR EACH STATEMENT EXECUTE FUNCTION com_solo_agregar();
 DROP TRIGGER IF EXISTS com_documentos_sin_truncar ON com_documentos;
 CREATE TRIGGER com_documentos_sin_truncar BEFORE TRUNCATE ON com_documentos FOR EACH STATEMENT EXECUTE FUNCTION com_solo_agregar();
+
+-- Auditoría del 26-12-2026 -------------------------------------------------------------------------------------------------
+-- El cuerpo de un correo cuyo envío falló, para reintentarlo (correo.reintentar).
+ALTER TABLE correos ADD COLUMN IF NOT EXISTS texto text;
+-- Ninguna tabla de solo agregar se puede vaciar (antes, solo cinco tenían este candado).
+DO $$
+DECLARE t text;
+BEGIN
+  FOREACH t IN ARRAY ARRAY['comunicaciones', 'com_eventos', 'com_documentos', 'com_correspondencia', 'com_solicitudes', 'com_importaciones', 'hechos',
+                           'habilitaciones', 'vehiculos', 'asistencias', 'personal_versiones', 'eventos_sso', 'sso_acciones', 'charlas', 'permisos',
+                           'pss_versiones', 'atr', 'pss_registros', 'pss_acciones'] LOOP
+    EXECUTE format('DROP TRIGGER IF EXISTS %I ON %I', t || '_sin_truncar', t);
+    EXECUTE format('CREATE TRIGGER %I BEFORE TRUNCATE ON %I FOR EACH STATEMENT EXECUTE FUNCTION com_solo_agregar()', t || '_sin_truncar', t);
+  END LOOP;
+END $$;

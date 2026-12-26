@@ -21,6 +21,9 @@ services:
     env_file: .env
     environment:
       PARTE_DB: postgresql://parte:${PARTE_DB_PASSWORD}@db:5432/parte
+      # Con PARTE_DB_SERVICIO_PASSWORD en .env, «migrar» corre como dueño del esquema y el ciclo con un rol sin permisos
+      # sobre el esquema (no puede quitar los candados de solo agregar). Sin ella, todo corre como antes.
+      PARTE_DB_SERVICIO_PASSWORD: ${PARTE_DB_SERVICIO_PASSWORD:-}
       PARTE_COMUNAS: /etc/parte-diario/comunas.json
       PARTE_PROYECTO: /etc/parte-diario/proyecto.json
       PARTE_TRABAJO: /var/lib/parte-diario

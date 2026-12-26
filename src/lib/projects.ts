@@ -130,6 +130,11 @@ export interface EvidenciasConfig {
   verTodo: string[];
   /** Capture by stages with guided shots and the project's own photo names (see CapturaPorEtapas). */
   capturaPorEtapas?: CapturaPorEtapas;
+  /**
+   * Folder (relative to the root) where the server leaves a signed record of who asked to upload each queue record
+   * (see constanciaDeSubida). The office service takes the author from there, not from what the phone wrote.
+   */
+  constancias?: string;
   /** Dropbox folders the app and the server never read or write, whatever the configuration says. */
   rutasProhibidas?: string[];
   /**
@@ -148,6 +153,17 @@ export interface EvidenciasConfig {
    */
   sso?: { cola: string; carpeta: string; tipos: string[]; verificaciones: Record<string, string[]> };
   /**
+   * Señalización y segregación (Costa Arauco, ES-002 §6): the «Faena del día» screen (installation with its checklist
+   * and photos with GPS, inspections, incidents and removal) and the lock on the parte diario of a location in the
+   * `zonas` that has no enabled worksite (plan, road-work authorization in force and complete installation). Folders
+   * relative to the root (by id); `estado` is the faenas.json the office service publishes. A worksite of another front
+   * (CPD) that management marks «afecta la vía» takes a plan too. Only field shots are locked: documents are handed in apart.
+   */
+  senalizacion?: {
+    cola: string; carpeta: string; estado: string; zonas: string[]; tipologias: Record<string, string>;
+    listas: { instalacion: string[]; inspeccion: string[]; retiro: string[] }; fotosMin: { instalacion: number; retiro: number };
+  };
+  /**
    * No phone ever holds a Dropbox credential: every upload, staff included, goes through a one-file link the server
    * issues after checking the role, company and zone (Costa Arauco, CAR-01-ES-003 rule 13). The token route refuses.
    */
@@ -162,6 +178,12 @@ export interface EvidenciasConfig {
     raizId?: string;
     alias: string;
     piloto: string;
+    /**
+     * Turns the signage module on («true»). Off by default: it is published when the first road-work authorization is
+     * about to be issued (ES-002 §6.5, decision 8), because from then on no field shot of the fronts with a plan is saved
+     * without plan, authorization and installation.
+     */
+    senalizacion?: string;
     colaParte: string;
     colaLevantamiento: string;
     verTodo: string;
@@ -312,6 +334,13 @@ export const PROJECTS: Project[] = [
         roles: ['gestion', 'personas'],
       },
       {
+        id: 'senalizacion',
+        title: 'Señalización',
+        description: 'Planes de señalización por faena con sus versiones, autorizaciones de trabajo en ruta e inspecciones.',
+        href: '/intranet/proyectos/costa-arauco/senalizacion',
+        roles: ['gestion'],
+      },
+      {
         id: 'panel',
         title: 'Panel del proyecto',
         description: 'Avance por etapa y por frente, teléfonos con registros sin enviar y filas por corregir.',
@@ -340,6 +369,8 @@ export const PROJECTS: Project[] = [
       // account cannot reach them either; this is the second lock.
       rutasProhibidas: ['/Proyectos/2026-Sala_CostaArauco', '/Proyectos/2026-CAR_OPERACIONES'],
       soloEnlaces: true,
+      // The same folder as «constancias.carpeta» in the service's proyecto.json.
+      constancias: 'Nucleo/Constancias',
       // The same queue as «sso» in the service's proyecto.json; types and permits from listas.json of the handoff. The
       // checklist items are a proposal for Prevención to confirm.
       sso: {
@@ -357,6 +388,28 @@ export const PROJECTS: Project[] = [
           'Trabajo nocturno': ['Iluminación de la faena', 'Ropa reflectante', 'Balizas y señalización luminosa'],
         },
       },
+      // The same queue, fronts and minimum photos as «senalizacion» in the service's proyecto.json; the types of the
+      // Plan de Gestión de Tránsito from listas.json of the handoff. The checklists are a proposal (chapter 5 of the
+      // Manual de Señalización de Tránsito) for Prevención to confirm.
+      senalizacion: {
+        cola: 'Nucleo/Colas/Senalizacion',
+        carpeta: 'Nucleo/Senalizacion',
+        estado: 'Nucleo/Estado/faenas.json',
+        zonas: ['R160', 'LPR'],
+        tipologias: {
+          'SG-01': 'Trabajo en berma sin afectar pistas', 'SG-02': 'Trabajo en mediana con doble segregación', 'SG-03': 'Cierre parcial de pista',
+          'SG-04': 'Cruce de calzada con tunelera', 'SG-05': 'Faena lineal móvil', 'SG-06': 'Trabajo en plaza de peaje', 'SG-07': 'Trabajo nocturno',
+          'SG-08': 'Obra de arte o pasarela', 'SG-09': 'Ingreso y salida de maquinaria',
+        },
+        listas: {
+          instalacion: ['Zona de advertencia instalada según el esquema', 'Transición y canalización con conos o barreras', 'Área de trabajo protegida',
+            'Banderilleros en posición', 'Vehículo de protección o camión de impacto', 'Elementos luminosos (trabajo nocturno)',
+            'Ropa de alta visibilidad de todo el personal', 'Señal de fin de trabajos'],
+          inspeccion: ['Elementos en su lugar y sin daños', 'Canalización ordenada', 'Banderilleros en posición', 'Elementos luminosos funcionando'],
+          retiro: ['Todos los elementos retirados', 'Vía despejada', 'Berma y mediana sin restos de la faena'],
+        },
+        fotosMin: { instalacion: 2, retiro: 2 },
+      },
       // The same files as «personal» in the service's proyecto.json.
       personal: { estado: 'Nucleo/Estado/habilitados.json', colaAsistencia: 'Nucleo/Colas/Asistencia' },
       // The same queue and types as «hechos» in the service's proyecto.json.
@@ -372,6 +425,7 @@ export const PROJECTS: Project[] = [
         dropbox: { appKey: 'PROYECTO_CAR_DROPBOX_APP_KEY', appSecret: 'PROYECTO_CAR_DROPBOX_APP_SECRET', refreshToken: 'PROYECTO_CAR_DROPBOX_REFRESH_TOKEN' },
         alias: 'PROYECTO_CAR_DROPBOX_ALIAS',
         piloto: 'PROYECTO_CAR_PILOTO',
+        senalizacion: 'PROYECTO_CAR_SENALIZACION',
         colaParte: 'PROYECTO_CAR_COLA_PARTE',
         colaLevantamiento: 'PROYECTO_CAR_COLA_LEVANTAMIENTO',
         verTodo: 'PROYECTO_CAR_VER_TODO',
@@ -382,6 +436,13 @@ export const PROJECTS: Project[] = [
     comunicaciones: { cola: 'Nucleo/Colas/Comunicaciones' },
   },
 ];
+
+/** The signage module's configuration, only while it is turned on (see EvidenciasConfig.env.senalizacion). */
+export function senalizacionDe(project: Project | undefined | null) {
+  const s = project?.evidencias?.senalizacion;
+  const v = s ? process.env[project!.evidencias!.env.senalizacion ?? '']?.trim().toLowerCase() : undefined;
+  return v === 'true' || v === '1' ? s : undefined;
+}
 
 export function getProject(slug: string): Project | undefined {
   return PROJECTS.find(p => p.slug === slug);
@@ -449,7 +510,7 @@ export async function projectsFor(email: string, locale: string): Promise<Projec
       status: p.status,
       roles: roles.map(id => ({ id, label: ROLE_LABEL[id] })),
       modules: p.modules
-        .filter(m => m.roles.some(r => roles.includes(r)))
+        .filter(m => m.roles.some(r => roles.includes(r)) && (m.id !== 'senalizacion' || !!senalizacionDe(p)))
         .map(m => ({
           id: m.id,
           title: m.title,

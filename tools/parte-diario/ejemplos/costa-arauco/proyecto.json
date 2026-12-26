@@ -29,6 +29,13 @@
     "sso": [
       "cmejias@visionaria.cl",
       "iandaur@visionaria.cl"
+    ],
+    "senalizacion": [
+      "cmejias@visionaria.cl",
+      "iandaur@visionaria.cl"
+    ],
+    "administrador": [
+      "iandaur@visionaria.cl"
     ]
   },
   "feriados": [
@@ -166,7 +173,8 @@
       "Terreno o recinto no disponible",
       "Interferencia no catastrada",
       "Otro"
-    ]
+    ],
+    "carpeta": "/CAR/Nucleo/Hechos"
   },
   "personal": {
     "carpeta": "/CAR/Entrada/Personal habilitado",
@@ -200,6 +208,29 @@
     ]
   },
   "sso": {
-    "cola": "/CAR/Nucleo/Colas/SSO"
+    "cola": "/CAR/Nucleo/Colas/SSO",
+    "carpeta": "/CAR/Nucleo/SSO"
+  },
+  "senalizacion": {
+    "cola": "/CAR/Nucleo/Colas/Senalizacion",
+    "zonas": [
+      "R160",
+      "LPR"
+    ],
+    "avisar_dias": [
+      3,
+      1
+    ],
+    "fotos_min": {
+      "instalacion": 2,
+      "retiro": 2
+    },
+    "sin_gps_umbral": 3,
+    "diferido_dias_habiles": 2,
+    "carpeta": "/CAR/Nucleo/Senalizacion"
+  },
+  "constancias": {
+    "carpeta": "/CAR/Nucleo/Constancias",
+    "exigir": true
   }
 }

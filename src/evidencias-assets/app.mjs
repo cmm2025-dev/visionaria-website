@@ -2,9 +2,10 @@ import {PROYECTO,nombreLocal,rutaApi,rutaArchivo,baseNombreEtapa,carpetaEtapa,et
 import {getAll,putMany,removeMany,database} from './storage.mjs';
 import * as dropbox from './dropbox-client.mjs';
 import {gpsLabel,processImage,withExif,requestFix as sharedRequestFix,datosOriginales} from './media.mjs';
-import {setupHechos,showHechos,enviarHechos} from './hechos.mjs';
-import {setupPersonal,showPersonal,enviarAsistencia} from './personal.mjs';
-import {setupSso,showSso,enviarSso} from './sso.mjs';
+import {setupHechos,showHechos,enviarHechos,pendientesHechos} from './hechos.mjs';
+import {setupPersonal,showPersonal,enviarAsistencia,pendientesAsistencia,olvidarLista} from './personal.mjs';
+import {setupSso,showSso,enviarSso,pendientesSso} from './sso.mjs';
+import {setupSenalizacion,showSenalizacion,enviarSenalizacion,faenaHabilitada,actualizarFaenas,pendientesSenalizacion,olvidarFaenas} from './senalizacion.mjs';
 import {setupLevantamiento,showLevantamiento,contarPendientes,enviarTodoPendiente,masAntiguoPendiente,actualizarOficina,estadoOficina} from './levantamiento.mjs';
 const $=id=>document.getElementById(id),esc=s=>String(s??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
 const KEY=nombreLocal('visionaria-evidence-settings-v1');
@@ -24,6 +25,11 @@ const sinFotoPermitido=()=>mode==='activity'&&!!config.parteQueue&&ACTIVITIES.fi
 const E=PROYECTO.capturaPorEtapas;
 // «Ejecutó» values that need the name in the note («Requiere nombre: Sí» in the lists the team publishes).
 const conNombre=x=>(PROYECTO.ejecutoresConNombre??[]).includes(x);
+// Signage (Costa Arauco, ES-002 §6): in the fronts with a plan, today's parte diario of a location needs an enabled
+// worksite (plan, road-work authorization in force and complete installation). A past date is checked by the office.
+function bloqueoFaena(){if(!E||!PROYECTO.senalizacion)return '';const p=ubicacionActual();if(!p||$('date').value!==chileDate())return '';const h=faenaHabilitada(p.code,p.commune);return h.requiere&&!h.ok?h.motivo:'';}
+// A past date is not locked: it is saved as «diferido» (declared date and the server's reception) and the office checks it.
+function avisoDiferido(){if(!E||!PROYECTO.senalizacion)return '';const p=ubicacionActual();if(!p||!$('date').value||$('date').value>=chileDate())return '';return faenaHabilitada(p.code,p.commune).requiere?'Fecha pasada: se guarda como diferido, con la fecha declarada y la de recepción. La oficina revisa si la faena estaba habilitada ese día.':'';}
 const ubicacionActual=()=>points.find(p=>p.code===$('point').value&&p.commune===$('commune').value);
 function etapaActual(){return E?etapasDe(ubicacionActual()).find(e=>e.label===$('activity').value)??null:null;}
 const protoSlots=()=>{if(!E)return PROTOCOL.filter(s=>!s.antenna||$('proto-antenna').checked);const e=etapaActual();
@@ -50,6 +56,7 @@ function validateProtocol(m){
   const act=ACTIVITIES.find(a=>a.label===m.activity);
   if(act?.type!=='Etapa')throw new Error('Selecciona la etapa a la que corresponde el protocolo.');
   if(E&&!etapasDe(point).some(e=>e.label===act.label))throw new Error('Esa etapa no corresponde a este tipo de ubicación.');
+  const bloqueo=bloqueoFaena();if(bloqueo)throw new Error(bloqueo);
   if(!EXECUTORS.includes(m.executor))throw new Error('Indica quién ejecutó la etapa.');
   if(conNombre(m.executor)&&!m.note)throw new Error('Escribe en la observación quién ejecutó.');
   return act;
@@ -65,6 +72,7 @@ function renderProtocol(){
     // Contract rule (cl. 25.2): avoid the faces of road users; anything that gets buried is photographed before covering it.
     $('proto-slots').insertAdjacentHTML('beforeend','<p class="field-hint">Evita los rostros de usuarios de la vía. Lo que queda enterrado se fotografía antes de taparlo.</p>');}
   $('proto-count').textContent=`${slots.filter(s=>protoDraft[s.code]?.length).length}/${slots.length} tomas`;
+  if($('faena-aviso')){const b=bloqueoFaena(),d=b?'':avisoDiferido();$('faena-aviso').textContent=b?`Tomas de terreno bloqueadas: ${b}`:d;$('faena-aviso').hidden=!b&&!d;$('faena-aviso').classList.toggle('diferido',!b&&!!d);}
   renderDraft();
 }
 function setMode(next){
@@ -144,13 +152,13 @@ function renderDraft(){
   let base;try{base=currentBase()}catch{};let index=base?nextIndex(base,currentFolder()):1;
   $('photo-previews').innerHTML=draft.map((item,i)=>{const url=URL.createObjectURL(item.blob);previewURLs.push(url);return `<div class="photo-tile"><img src="${url}" alt="Fotografía ${i+1}" data-draft-preview="${i}"><button type="button" class="remove-photo" data-remove="${i}" aria-label="Quitar fotografía ${i+1}">×</button><code>${esc(base?filename(base,index+i,item.extension):'Nombre automático al seleccionar punto')}</code></div>`}).join('');
   $('photo-empty').querySelector('p').innerHTML=sinFotoPermitido()?'Para una novedad la foto es opcional.<br>Puedes guardar solo con la observación.':'Enfoca el trabajo. El nombre y la carpeta<br>quedan a cargo del sistema.';
-  $('save-capture').disabled=!(mode==='protocol'?protoTotal():draft.length||sinFotoPermitido())||busy||!storageReady;
+  $('save-capture').disabled=!(mode==='protocol'?protoTotal():draft.length||sinFotoPermitido())||busy||!storageReady||!!bloqueoFaena();
   $('save-capture').innerHTML=(busy?'Guardando…':'Guardar y enviar')+'<svg><use href="#i-arrow"/></svg>';
   $('submit-detail').textContent='Primero se guarda aquí; luego se confirma la recepción en Dropbox.';
 }
 // Without signal nothing reaches Dropbox: say so instead of «conectado», and say where the records wait.
 function renderConnection(){const on=navigator.onLine;$('connection').querySelector('span').textContent=on?'Dropbox conectado':'Dropbox en espera';$('cloud-state').innerHTML=on?'<span class="dot"></span>Conectado · cuenta de la empresa':'<span class="dot amber"></span>Sin señal · se guarda en este teléfono y se envía al volver la señal';renderDraft();}
-function showView(view){$('capture-view').hidden=view!=='capture';$('hechos-view').hidden=view!=='hechos';if(view==='hechos')showHechos();$('personal-view').hidden=view!=='personal';if(view==='personal')showPersonal();$('sso-view').hidden=view!=='sso';if(view==='sso')showSso();$('records-view').hidden=view!=='records';$('levantamiento-view').hidden=view!=='levantamiento';if(view==='levantamiento')showLevantamiento();document.querySelectorAll('[data-view]').forEach(b=>b.classList.toggle('active',b.dataset.view===view));if(view==='records')renderRecords();window.scrollTo({top:0,behavior:'instant'});}
+function showView(view){$('capture-view').hidden=view!=='capture';$('hechos-view').hidden=view!=='hechos';if(view==='hechos')showHechos();$('personal-view').hidden=view!=='personal';if(view==='personal')showPersonal();$('sso-view').hidden=view!=='sso';if(view==='sso')showSso();$('senalizacion-view').hidden=view!=='senalizacion';if(view==='senalizacion')showSenalizacion();$('records-view').hidden=view!=='records';$('levantamiento-view').hidden=view!=='levantamiento';if(view==='levantamiento')showLevantamiento();document.querySelectorAll('[data-view]').forEach(b=>b.classList.toggle('active',b.dataset.view===view));if(view==='records')renderRecords();window.scrollTo({top:0,behavior:'instant'});}
 async function refresh(){photos=await getAll();network();$('nav-count').textContent=photos.filter(p=>p.blob).length;renderRecords();renderDraft();}
 async function collectFiles(list,source){formError('');
   const slow=setTimeout(()=>toast('Obteniendo ubicación GPS…'),1500);const fix=await(pendingFix??requestFix());clearTimeout(slow);pendingFix=null;
@@ -288,7 +296,7 @@ for(const id of ['camera-input','gallery-input'])$(id).addEventListener('change'
 $('discard').addEventListener('click',()=>{if(confirm('¿Descartar las fotografías seleccionadas? Todavía no están guardadas.')){draft=[];renderDraft();}});
 $('photo-previews').addEventListener('click',e=>{const b=e.target.closest('[data-remove]');if(b){draft.splice(Number(b.dataset.remove),1);renderDraft();return;}const img=e.target.closest('[data-draft-preview]');if(img){const item=draft[Number(img.dataset.draftPreview)];openPhoto(item.blob,'Fotografía seleccionada · pendiente de guardar');}});
 $('capture-form').addEventListener('submit',saveCapture);
-$('records-list').addEventListener('click',async e=>{const b=e.target.closest('button');if(!b)return;if(b.dataset.preview){const p=photos.find(p=>p.id===b.dataset.preview);if(p?.blob)openPhoto(p.blob,p.name);}if(b.dataset.send)await syncPhotos(photos.filter(p=>p.batch===b.dataset.send).map(p=>p.id));if(b.dataset.download)await exportPhotos(b.dataset.download);if(b.dataset.delete){if(busy){toast('Espera a que termine el envío.');return;}const selected=photos.filter(p=>p.batch===b.dataset.delete),unsent=selected.some(p=>p.status!=='sent');if(confirm(unsent?'Estas fotos aún no tienen recepción confirmada en Dropbox. ¿Eliminar definitivamente la copia de este dispositivo? Descarga un respaldo primero.':'¿Eliminar las copias locales de este registro? Los archivos de Dropbox se conservan.')){await removeMany(selected.map(p=>p.id));await refresh();toast('Copia local eliminada.');}}});
+$('records-list').addEventListener('click',async e=>{const b=e.target.closest('button');if(!b)return;if(b.dataset.preview){const p=photos.find(p=>p.id===b.dataset.preview);if(p?.blob)openPhoto(p.blob,p.name);}if(b.dataset.send)await syncPhotos(photos.filter(p=>p.batch===b.dataset.send).map(p=>p.id));if(b.dataset.download)await exportPhotos(b.dataset.download);if(b.dataset.delete){if(busy){toast('Espera a que termine el envío.');return;}const selected=photos.filter(p=>p.batch===b.dataset.delete),unsent=selected.some(p=>p.status!=='sent'||p.parte==='pending');if(confirm(unsent?'Este registro aún no tiene recepción confirmada en Dropbox o no ha llegado al parte diario. ¿Eliminar definitivamente la copia de este dispositivo? Descarga un respaldo primero.':'¿Eliminar las copias locales de este registro? Los archivos de Dropbox se conservan.')){await removeMany(selected.map(p=>p.id));await refresh();toast('Copia local eliminada.');}}});
 document.querySelectorAll('[data-filter]').forEach(b=>b.addEventListener('click',()=>{filter=b.dataset.filter;document.querySelectorAll('[data-filter]').forEach(x=>x.classList.toggle('active',x===b));renderRecords();}));
 $('sync-all').addEventListener('click',()=>syncPhotos());$('export-all').addEventListener('click',()=>exportPhotos());
 $('settings-form').addEventListener('submit',e=>e.preventDefault());
@@ -312,7 +320,9 @@ for(const id of ['proto-camera-input','proto-gallery-input'])$(id).addEventListe
   if(slot&&!slot.varias&&E){if(items.length)protoDraft[protoSlot]=[items[0]];}else(protoDraft[protoSlot]??=[]).push(...items);renderProtocol();});
 // What is still only on this phone: evidence photos not in Dropbox or records not yet queued, plus levantamiento points.
 function pendientesEvidencia(){return new Set(photos.filter(p=>p.status!=='sent'||(p.parte&&p.parte!=='queued')).map(p=>p.batch)).size;}
-function totalPendientes(){return pendientesEvidencia()+contarPendientes();}
+// Incidents, signage, attendance and facts wait on the phone too: they count as pending and are sent with the rest.
+function otrosPendientes(){return pendientesSso()+pendientesSenalizacion()+pendientesAsistencia()+pendientesHechos();}
+function totalPendientes(){return pendientesEvidencia()+contarPendientes()+otrosPendientes();}
 function pendienteDesde(){let min=masAntiguoPendiente();for(const p of photos)if((p.status!=='sent'||(p.parte&&p.parte!=='queued'))&&p.savedAt&&(!min||p.savedAt<min))min=p.savedAt;return min;}
 const DIA=24*60*60*1000;
 function avisoPendientes(){const desde=pendienteDesde(),viejo=!!desde&&Date.now()-Date.parse(desde)>DIA;$('aviso-pendientes').hidden=!viejo;
@@ -323,7 +333,7 @@ const DISPOSITIVO=(()=>{try{let id=localStorage.getItem('visionaria-dispositivo'
 let ultimoLatido={at:0,huella:''};
 async function latido(){
   if(!navigator.onLine||!configLista)return;
-  const cuerpo={dispositivo:DISPOSITIVO,etiqueta:(navigator.userAgentData?.platform||navigator.platform||'').slice(0,40),evidencias:pendientesEvidencia(),levantamiento:contarPendientes(),masAntiguo:pendienteDesde()};
+  const cuerpo={dispositivo:DISPOSITIVO,etiqueta:(navigator.userAgentData?.platform||navigator.platform||'').slice(0,40),evidencias:pendientesEvidencia()+otrosPendientes(),levantamiento:contarPendientes(),masAntiguo:pendienteDesde()};
   const huella=JSON.stringify([cuerpo.evidencias,cuerpo.levantamiento,cuerpo.masAntiguo]);
   if(huella===ultimoLatido.huella&&Date.now()-ultimoLatido.at<10*60*1000)return;
   try{const r=await fetch(rutaApi('latido'),{method:'POST',headers:{'content-type':'application/json'},body:JSON.stringify(cuerpo)});if(r.ok)ultimoLatido={at:Date.now(),huella};}catch{}
@@ -338,7 +348,8 @@ async function autoEnviar(motivo){
   try{
     const antes=totalPendientes();
     if(pendientesEvidencia())await syncPhotos();
-    const lev=await enviarTodoPendiente();
+    await enviarTodoPendiente();
+    if(otrosPendientes())await Promise.allSettled([enviarSso(),enviarSenalizacion(),enviarAsistencia(),enviarHechos()]);
     const quedan=totalPendientes(),enviados=antes-quedan;
     if(motivo!=='silencioso'&&enviados>0)toast(`${motivo==='online'?'Volvió la conexión: s':'S'}e enviaron ${enviados} registro${enviados===1?'':'s'} pendiente${enviados===1?'':'s'} a la oficina.${quedan?` Quedan ${quedan} con error: revísalos en «Mis registros» o en Levantamiento.`:''}`);
   }catch{}finally{autoEnviando=false;network();latido();}
@@ -406,7 +417,11 @@ document.addEventListener('visibilitychange',()=>{if(!document.hidden&&!busy){re
 // by it: only a request that could not reach the server is.
 const CONFIG_GUARDADA=nombreLocal('visionaria-evidence-config');
 async function cargarConfig(){
-  try{const response=await fetch(rutaApi('config'));if(!response.ok)throw new Error('No se pudo verificar tu sesión.');const cfg=await response.json();try{localStorage.setItem(CONFIG_GUARDADA,JSON.stringify(cfg));}catch{}return cfg;}
+  try{const response=await fetch(rutaApi('config'));if(!response.ok)throw new Error('No se pudo verificar tu sesión.');const cfg=await response.json();
+    // Another account on the same phone: what the previous one downloaded (the personnel list with its reasons, the plans)
+    // is not shown to this one. Its unsent records stay, marked, and are sent only under its own session.
+    try{const previa=JSON.parse(localStorage.getItem(CONFIG_GUARDADA)||'null');if(previa?.email&&previa.email!==cfg.email){olvidarLista();olvidarFaenas();}}catch{}
+    try{localStorage.setItem(CONFIG_GUARDADA,JSON.stringify(cfg));}catch{}return cfg;}
   catch(error){let g=null;if(error instanceof TypeError){try{g=JSON.parse(localStorage.getItem(CONFIG_GUARDADA)||'null');}catch{}}if(!g)throw error;return g;}
 }
 async function init(){
@@ -419,13 +434,18 @@ async function init(){
   network();
   try{const cfg=await cargarConfig();dropbox.configurarAlias(cfg.alias);dropbox.configurarSubida(cfg.subida);
     // An external field supervisor only sees and sends in its zones.
-    if(Array.isArray(cfg.zonas)&&cfg.zonas.length)for(const o of [...$('commune').options])if(!cfg.zonas.includes(o.value))o.remove();config={...config,root:cfg.root,pilot:cfg.pilot,email:cfg.email,parteQueue:cfg.parteQueue??null,levantamientoQueue:cfg.levantamientoQueue??null,hechosQueue:cfg.hechosQueue??null,hechosFolder:cfg.hechosFolder??null,asistenciaQueue:cfg.asistenciaQueue??null,empresa:cfg.empresa??null,ssoQueue:cfg.ssoQueue??null,ssoFolder:cfg.ssoFolder??null,zonas:cfg.zonas??[],verPorUbicar:!!cfg.verPorUbicar,verTodo:!!cfg.verTodo};if(config.parteQueue)$('storage-note').textContent='Los registros locales pertenecen a este navegador. No borres sus datos antes de enviarlos. Cada registro recibido en Dropbox queda en cola para el parte diario de la planilla, y el proceso de la oficina lo escribe en su siguiente pasada.';$('author').value=cfg.email;$('author').disabled=true;}catch(error){formError('No se pudo verificar tu acceso: '+error.message+' Vuelve a iniciar sesión en la Intranet.');$('take-photo').disabled=true;$('add-files').disabled=true;}
+    if(Array.isArray(cfg.zonas)&&cfg.zonas.length)for(const o of [...$('commune').options])if(!cfg.zonas.includes(o.value))o.remove();config={...config,root:cfg.root,pilot:cfg.pilot,email:cfg.email,parteQueue:cfg.parteQueue??null,levantamientoQueue:cfg.levantamientoQueue??null,hechosQueue:cfg.hechosQueue??null,hechosFolder:cfg.hechosFolder??null,asistenciaQueue:cfg.asistenciaQueue??null,empresa:cfg.empresa??null,ssoQueue:cfg.ssoQueue??null,ssoFolder:cfg.ssoFolder??null,senalizacionQueue:cfg.senalizacionQueue??null,senalizacionFolder:cfg.senalizacionFolder??null,zonas:cfg.zonas??[],verPorUbicar:!!cfg.verPorUbicar,verTodo:!!cfg.verTodo};if(config.parteQueue)$('storage-note').textContent='Los registros locales pertenecen a este navegador. No borres sus datos antes de enviarlos. Cada registro recibido en Dropbox queda en cola para el parte diario de la planilla, y el proceso de la oficina lo escribe en su siguiente pasada.';$('author').value=cfg.email;$('author').disabled=true;}catch(error){formError('No se pudo verificar tu acceso: '+error.message+' Vuelve a iniciar sesión en la Intranet.');$('take-photo').disabled=true;$('add-files').disabled=true;}
   renderConnection();
   try{const response=await fetch(rutaArchivo('catalogue.json'));if(!response.ok)throw new Error('No se pudo cargar el catálogo.');points=await response.json();loadPoints();await database();storageReady=true;await refresh();if(navigator.storage?.persist)navigator.storage.persist().catch(()=>{});}catch(error){formError('No se pudo preparar el almacenamiento o el catálogo. '+error.message);$('take-photo').disabled=true;$('add-files').disabled=true;}
   // A project without survey forms has no «Levantamiento» screen.
   if(PROYECTO.levantamiento)await setupLevantamiento({toast,config:()=>config,alCambiar:network}).catch(error=>toast('No se pudo preparar el levantamiento: '+error.message));
   else document.querySelectorAll('[data-view="levantamiento"]').forEach(b=>{b.hidden=true;});
   // Prevention: the «Incidente» button for every account of the app, the daily talk and the checklists.
+  // «Faena del día»: staff and external supervisors with the signage queue. The lock on the parte diario applies anyway.
+  if(PROYECTO.senalizacion&&config.senalizacionQueue){document.querySelectorAll('[data-view="senalizacion"]').forEach(b=>{b.hidden=false;});
+    await setupSenalizacion({toast,config:()=>config,onCambio:()=>renderContext()}).catch(error=>toast('No se pudo preparar la señalización: '+error.message));
+    window.addEventListener('online',()=>{enviarSenalizacion();actualizarFaenas().then(()=>renderContext());});setTimeout(()=>enviarSenalizacion(),4500);}
+  else if(PROYECTO.senalizacion)actualizarFaenas().then(()=>renderContext());
   if(PROYECTO.sso&&config.ssoQueue){document.querySelectorAll('[data-view="sso"]').forEach(b=>{b.hidden=false;});
     await setupSso({toast,config:()=>config,puntos:()=>points}).catch(error=>toast('No se pudo preparar prevención: '+error.message));
     window.addEventListener('online',()=>enviarSso());setTimeout(()=>enviarSso(),4000);}

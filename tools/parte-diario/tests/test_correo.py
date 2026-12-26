@@ -129,12 +129,18 @@ class Asunto(unittest.TestCase):
 
     def test_no_escribe_a_terceros_ni_lleva_montos_o_rut(self):
         conn = Conexion()
-        casos = [('EXT', ['ivan@visionaria.cl'], 'Texto'), ('INT', ['alguien@cge.cl'], 'Texto'),
-                 ('INT', ['ivan@visionaria.cl'], 'Costo $ 1.200.000'), ('INT', ['ivan@visionaria.cl'], 'RUT 12.345.678-9')]
-        for tipo, para, texto in casos:
+        for tipo, para, texto in [('EXT', ['ivan@visionaria.cl'], 'Texto'), ('INT', ['alguien@cge.cl'], 'Texto')]:
             self.assertEqual(correo.enviar(conn, tipo, 'TEMA', para, texto, 'x', self.falso_resend), 'rechazado')
         self.assertEqual(self.enviados, [])
         self.assertTrue(all(c['estado'] == 'rechazado' and c['asunto'].startswith('[1604-4-LR25]') for c in conn.correos))
+        # Un aviso interno con un monto, un RUT o un teléfono no se pierde: sale sin ese dato y lo dice (auditoría 26-12-2026).
+        for texto, dato in (('Costo $ 1.200.000 de la multa', '1.200.000'), ('RUT 12.345.678-9', '12.345.678-9'), ('Llamar al +56 9 1234 5678', '1234 5678')):
+            self.assertEqual(correo.enviar(conn, 'INT', 'TEMA', ['ivan@visionaria.cl'], texto, 'y', self.falso_resend), 'enviado')
+            self.assertNotIn(dato, self.enviados[-1]['text'])
+            self.assertIn('[omitido]', self.enviados[-1]['text'])
+            self.assertIn('Se omitieron', self.enviados[-1]['text'])
+        correo.enviar(conn, 'INT', 'Multa $ 500.000', ['ivan@visionaria.cl'], 'Texto', 'z', self.falso_resend)
+        self.assertNotIn('500.000', self.enviados[-1]['subject'])
 
     def test_sin_clave_no_envia_y_queda_registrado(self):
         os.environ.pop('PARTE_RESEND_API_KEY')

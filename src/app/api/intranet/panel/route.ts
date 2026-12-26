@@ -41,10 +41,15 @@ export async function GET(req: NextRequest) {
     const [snapshot, telefonos, lista] = await Promise.all([getPanelSnapshot(project), listarLatidos(project).catch(() => []), puntos(project)]);
     // The libro de comunicaciones has its own page («Comunicaciones»); the panel only shows deadlines, open facts,
     // instructions and MOP acts, by folio and date, without their content (E2.7).
-    const sinLibro = snapshot ? (({ libro: _libro, sso, ...resto }) => (void _libro, {
+    const sinLibro = snapshot ? (({ libro: _libro, sso, senalizacion, ...resto }) => (void _libro, {
       ...resto,
       // Prevention in the panel: figures only; the events themselves are in «Prevención».
       sso: sso ? { ...sso, eventos: [] } : sso,
+      // Signage in the panel: the open worksites with their status and observations; records and photos are in «Señalización».
+      senalizacion: senalizacion ? {
+        ...senalizacion,
+        planes: senalizacion.planes.filter(p => !p.cerrado).map(p => ({ ...p, registros: [], versiones: [], atr: [] })),
+      } : senalizacion,
     }))(snapshot) : snapshot;
     const libro = snapshot?.libro ? resumenLibroPanel(snapshot.libro) : null;
     return NextResponse.json({ snapshot: sinLibro, puntos: lista, telefonos, libro }, { headers: { 'Cache-Control': 'no-store' } });

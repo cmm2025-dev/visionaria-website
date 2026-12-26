@@ -174,16 +174,38 @@ def motivo_rechazo(tipo, para, cuerpo):
     return None
 
 
+def transaccion_rota(conn):
+    """Si la transacción de la conexión quedó abortada (un error de SQL): hay que deshacerla."""
+    try:
+        import psycopg
+        return conn.info.transaction_status == psycopg.pq.TransactionStatus.INERROR
+    except Exception:
+        return False
+
+
+def _omitir(texto):
+    """El texto sin lo que un correo de la app no puede llevar (montos, RUT, teléfonos), y qué se omitió."""
+    omitido = []
+    for patron, que in PROHIBIDO:
+        if patron.search(texto):
+            omitido.append(que)
+            # El monto completo, no solo su primer dígito.
+            ancho = re.compile('(?:%s)[\\d.,]*' % patron.pattern, patron.flags) if que == 'montos' else patron
+            texto = ancho.sub('[omitido]', texto)
+    return texto, omitido
+
+
 def _message_id(evento):
     dominio = (_requiere_proyecto().get('correo') or {}).get('remitente', 'visionaria.cl').rsplit('@', 1)[-1]
     return '<%s@%s>' % (hashlib.sha256(evento.encode('utf-8')).hexdigest()[:32], dominio)
 
 
-def registrar(conn, evento, tipo, tema, asunto_final, para, estado, detalle=None, proveedor_id=None):
-    conn.execute('''INSERT INTO correos (en_chile, evento, tipo, tema, asunto, para, estado, detalle, proveedor_id)
+def registrar(conn, evento, tipo, tema, asunto_final, para, estado, detalle=None, proveedor_id=None, texto=None):
+    """texto: el cuerpo, solo cuando el envío falló, para reintentarlo (ver reintentar)."""
+    conn.execute('''INSERT INTO correos (en_chile, evento, tipo, tema, asunto, para, estado, detalle, proveedor_id, texto)
                     VALUES (to_char(clock_timestamp() AT TIME ZONE 'America/Santiago', 'DD-MM-YYYY HH24:MI:SS'),
-                            %s,%s,%s,%s,%s,%s,%s,%s)''',
-                 (evento, tipo, tema, asunto_final, list(para), estado, detalle, proveedor_id))
+                            %s,%s,%s,%s,%s,%s,%s,%s,%s)''',
+                 (evento, tipo, tema, asunto_final, list(para), estado, detalle, proveedor_id, texto))
     conn.commit()
 
 
@@ -207,6 +229,13 @@ def enviar(conn, tipo, tema, para, texto, evento, envio=_post_resend, descripcio
         falta = 'destinatarios' if not para else 'PARTE_RESEND_API_KEY' if not clave else 'remitente en proyecto.json'
         registrar(conn, evento, tipo, tema, asunto_final, para, 'sin_configurar', 'Falta ' + falta + '.')
         return 'sin_configurar'
+    # Un aviso interno no se pierde por traer un monto, un RUT o un teléfono (por ejemplo, en el asunto de una carta): sale
+    # sin ese dato y lo dice. Los correos de la app siguen sin llevarlos.
+    if tipo == 'INT':
+        texto, omitido = _omitir(texto)
+        asunto_final, omitido_asunto = _omitir(asunto_final)
+        if omitido or omitido_asunto:
+            texto += '\n\nSe omitieron %s: los correos de la app no los llevan. El dato completo está en la Intranet.' % ', '.join(dict.fromkeys(omitido + omitido_asunto))
     motivo = motivo_rechazo(tipo, para, texto)
     if motivo:
         registrar(conn, evento, tipo, tema, asunto_final, para, 'rechazado', motivo)
@@ -219,12 +248,44 @@ def enviar(conn, tipo, tema, para, texto, evento, envio=_post_resend, descripcio
         r = envio({'from': remitente, 'to': para, 'subject': asunto_final, 'text': texto, 'headers': cabeceras}, clave)
     except (urllib.error.URLError, OSError, ValueError) as e:
         detalle = e.read().decode('utf-8', 'replace')[:300] if isinstance(e, urllib.error.HTTPError) else str(e)
-        registrar(conn, evento, tipo, tema, asunto_final, para, 'error', detalle)
+        registrar(conn, evento, tipo, tema, asunto_final, para, 'error', detalle, texto=texto)
         log.error('No se pudo enviar el correo «%s»: %s', asunto_final, detalle)
         return 'error'
     registrar(conn, evento, tipo, tema, asunto_final, para, 'enviado', None, (r or {}).get('id'))
     log.info('Correo enviado: %s → %s', asunto_final, ', '.join(para))
     return 'enviado'
+
+
+def reintentar(conn, envio=_post_resend, espera_min=15, dias=3, maximo=20):
+    """Vuelve a enviar los avisos cuyo último intento falló (el proveedor de correo no respondió). Quien avisa anota el
+    aviso como hecho aunque el envío falle, para no repetirlo; sin esto, un corte del correo lo perdía para siempre.
+    Un intento cada `espera_min` minutos, durante `dias` días. Devuelve cuántos salieron."""
+    clave = os.environ.get('PARTE_RESEND_API_KEY') or ''
+    remitente = ((proyecto() or {}).get('correo') or {}).get('remitente') or ''
+    if not clave or not remitente:
+        return 0
+    filas = conn.execute('''SELECT * FROM (SELECT DISTINCT ON (evento, asunto) * FROM correos WHERE en > now() - make_interval(days => %s)
+                                           ORDER BY evento, asunto, id DESC) u
+                            WHERE estado = 'error' AND texto IS NOT NULL AND en < now() - make_interval(mins => %s) ORDER BY id LIMIT %s''',
+                         (dias, espera_min, maximo)).fetchall()
+    conn.rollback()
+    enviados = 0
+    for f in filas:
+        if motivo_rechazo(f['tipo'], f['para'], f['texto']):
+            continue
+        raiz = _message_id(f['evento'])
+        previo = conn.execute("SELECT 1 FROM correos WHERE evento=%s AND estado='enviado' LIMIT 1", (f['evento'],)).fetchone()
+        try:
+            r = envio({'from': remitente, 'to': f['para'], 'subject': f['asunto'], 'text': f['texto'],
+                       'headers': {'In-Reply-To': raiz, 'References': raiz} if previo else {'Message-ID': raiz}}, clave)
+        except (urllib.error.URLError, OSError, ValueError) as e:
+            detalle = e.read().decode('utf-8', 'replace')[:300] if isinstance(e, urllib.error.HTTPError) else str(e)
+            registrar(conn, f['evento'], f['tipo'], f['tema'], f['asunto'], f['para'], 'error', 'Reintento: ' + detalle, texto=f['texto'])
+            continue
+        registrar(conn, f['evento'], f['tipo'], f['tema'], f['asunto'], f['para'], 'enviado', 'Reintento', (r or {}).get('id'))
+        log.info('Correo enviado en el reintento: %s', f['asunto'])
+        enviados += 1
+    return enviados
 
 
 def avisar_falla(conn, que, texto):

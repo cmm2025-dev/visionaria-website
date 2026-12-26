@@ -25,6 +25,15 @@ assert.throws(() => cuerpoSolicitud({ accion: 'expediente', criterio: { tema: 'M
 assert.deepEqual(cuerpoSolicitud({ accion: 'sso_medida', evento: 'sso-1', descripcion: 'A', responsable: 'B', plazo: '2027-04-10' }), { accion: 'sso_medida', evento: 'sso-1', descripcion: 'A', responsable: 'B', plazo: '2027-04-10' });
 assert.throws(() => cuerpoSolicitud({ accion: 'sso_medida', evento: 'sso-1', descripcion: 'A', responsable: 'B', plazo: 'mañana' }), /plazo/);
 assert.throws(() => cuerpoSolicitud({ accion: 'sso_verificar', medida: 'M-1' }), /verificó/);
+// E5: signage requests.
+const pssPlan = { accion: 'pss_plan', ubicacion: 'R160-17', zona: 'R160', tipologias: ['SG-07', 'SG-01', 'SG-01'], elementos: '20 conos', banderilleros: 1, empresa: 'Dictek', responsable: 'Supervisor', ventana: { desde: '2027-04-01', hasta: '2027-04-30', horario: '09 a 17' } };
+assert.deepEqual((cuerpoSolicitud(pssPlan) as { tipologias: string[] }).tipologias, ['SG-01', 'SG-07']);
+assert.throws(() => cuerpoSolicitud({ ...pssPlan, tipologias: ['SG-10'] }), /tipología/);
+assert.throws(() => cuerpoSolicitud({ ...pssPlan, plan: 'PSS-R160-17-1' }), /motivo/);
+assert.throws(() => cuerpoSolicitud({ ...pssPlan, ventana: { desde: '2027-04-10', hasta: '2027-04-01', horario: 'x' } }), /ventana/);
+assert.throws(() => cuerpoSolicitud({ accion: 'pss_anular_atr', atr: 'ATR-1' }), /motivo/);
+assert.deepEqual(cuerpoSolicitud({ accion: 'pss_atr', plan: 'PSS-R160-17-1', version: 2, numero: 'A-1', desde: '2027-04-01', hasta: '2027-04-02', folio: '' }),
+  { accion: 'pss_atr', plan: 'PSS-R160-17-1', version: 2, numero: 'A-1', desde: '2027-04-01', hasta: '2027-04-02' });
 
 // E2.7: the panel gets dates and kinds, never the subject or the content.
 const base: Omit<LibroFolio, 'folio'> = { sentido: 'interno', tipo: 'INT', tema: 'Clima', asunto: 'ASUNTO SECRETO', remitente: 'x@y.cl', destinatarios: [], clausula: null, decision_mayor: false,

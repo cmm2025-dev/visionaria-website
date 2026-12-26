@@ -25,7 +25,8 @@ export async function accesoCola(req: NextRequest, slug: string, roles: ProjectR
 }
 
 /** Signs the request with the project's panel token and leaves it in the queue with the technical account. */
-export async function enviarACola(req: NextRequest, a: { email: string; project: ConCola }, permitidas: string[]): Promise<NextResponse> {
+export async function enviarACola(req: NextRequest, a: { email: string; project: ConCola }, permitidas: string[],
+  preparar?: (entrada: Record<string, unknown>) => Promise<Record<string, unknown>>): Promise<NextResponse> {
   if (req.headers.get('sec-fetch-site') && req.headers.get('sec-fetch-site') !== 'same-origin') {
     return NextResponse.json({ error: 'forbidden' }, { status: 403 });
   }
@@ -37,7 +38,7 @@ export async function enviarACola(req: NextRequest, a: { email: string; project:
   try {
     const entrada = ((await req.json()) ?? {}) as Record<string, unknown>;
     if (!permitidas.includes(String(entrada.accion))) throw new Error('Acción desconocida.');
-    solicitud = solicitudFirmada(entrada, a.email, clave);
+    solicitud = solicitudFirmada(preparar ? await preparar(entrada) : entrada, a.email, clave);
   } catch (error) {
     return NextResponse.json({ error: error instanceof Error ? error.message : 'Solicitud no válida.' }, { status: 400 });
   }
