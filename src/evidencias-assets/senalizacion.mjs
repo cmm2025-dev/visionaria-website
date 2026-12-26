@@ -40,11 +40,13 @@ const atrHoy=f=>!!f.atr&&f.atr.desde<=chileDate()&&chileDate()<=f.atr.hasta;
  */
 export function faenaHabilitada(ubicacion,zona){
   const S=PROYECTO.senalizacion;
-  if(!S||!S.zonas.includes(zona))return {requiere:false,ok:true,motivo:''};
+  if(!S)return {requiere:false,ok:true,motivo:''};
   const d=publicadas();
-  if(!d)return {requiere:true,ok:false,motivo:'Abre «Faena del día» con señal para descargar los planes de señalización. Sin ellos no se anota el parte diario en la vía.'};
+  // A front without plans (CPD, indoors) requires one only where management marked a worksite «afecta la vía».
+  if(!S.zonas.includes(zona)&&!(d?.faenas??[]).some(f=>f.ubicacion===ubicacion&&f.afecta_via&&!retiradaAqui(f.plan)))return {requiere:false,ok:true,motivo:''};
+  if(!d)return {requiere:true,ok:false,motivo:'Abre «Faena del día» con señal para descargar los planes de señalización. Sin ellos no se guardan tomas de terreno en la vía.'};
   const faenas=d.faenas.filter(f=>f.ubicacion===ubicacion&&!retiradaAqui(f.plan));
-  if(!faenas.length)return {requiere:true,ok:false,motivo:`${ubicacion} no tiene un plan de señalización abierto. Sin plan, autorización de trabajo en ruta e instalación no se anota el parte diario.`};
+  if(!faenas.length)return {requiere:true,ok:false,motivo:`${ubicacion} no tiene un plan de señalización abierto. Sin plan, autorización de trabajo en ruta e instalación no se guardan tomas de terreno (los documentos se entregan aparte).`};
   const ok=faenas.find(f=>atrHoy(f)&&(f.instalada||instaladaAqui(f)));
   if(ok)return {requiere:true,ok:true,motivo:'',faena:ok};
   const f=faenas[0];
@@ -67,22 +69,24 @@ export async function setupSenalizacion(c){
      <input id="pss-camara-input" type="file" accept="image/*" capture="environment" hidden><input id="pss-galeria-input" type="file" accept="image/*" multiple hidden>
      <div id="pss-lista" class="hecho-lista"></div></div>
     <div id="pss-error" class="form-error" role="alert" hidden></div>
-    <div class="submit-row"><div><strong>Se guarda primero en este dispositivo.</strong><p>La ubicación GPS se toma al guardar. Evita los rostros de usuarios de la vía.</p></div><div class="camera-buttons"><button type="button" class="btn btn-secondary" id="pss-cancelar">Cancelar</button><button class="btn btn-primary" type="submit" id="pss-guardar">Guardar y enviar</button></div></div>
+    <div class="submit-row"><div><strong>Se guarda primero en este dispositivo.</strong><p>La ubicación GPS se toma al guardar; sin GPS, la foto debe mostrar el hito kilométrico u otra referencia visible. Evita los rostros de usuarios de la vía.</p></div><div class="camera-buttons"><button type="button" class="btn btn-secondary" id="pss-cancelar">Cancelar</button><button class="btn btn-primary" type="submit" id="pss-guardar">Guardar y enviar</button></div></div>
    </form>
    <section class="card"><h2>Registrados desde este dispositivo</h2><div id="pss-mios"></div></section>`;
-  const zonas=(ctx.config().zonas?.length?ctx.config().zonas:PROYECTO.comunas).filter(z=>PROYECTO.senalizacion.zonas.includes(z));
-  $('pss-zona').innerHTML=zonas.map(z=>`<option>${esc(z)}</option>`).join('');
+  pintarZonas();
   $('pss-zona').addEventListener('change',pintar);
-  $('pss-actualizar').addEventListener('click',async()=>{await actualizarFaenas();pintar();ctx.onCambio?.();});
+  $('pss-actualizar').addEventListener('click',async()=>{await actualizarFaenas();pintarZonas();pintar();ctx.onCambio?.();});
   $('pss-faenas').addEventListener('click',e=>{const b=e.target.closest('[data-registrar]');if(b)abrir(b.dataset.plan,b.dataset.registrar);});
   $('pss-camara').addEventListener('click',()=>$('pss-camara-input').click());$('pss-galeria').addEventListener('click',()=>$('pss-galeria-input').click());
   for(const id of ['pss-camara-input','pss-galeria-input'])$(id).addEventListener('change',async e=>{for(const f of e.target.files){if(fotos.length>=10)break;fotos.push(await processImage(f,[`SEÑALIZACIÓN · ${abierta?.faena.plan??''} · ${CLASES[abierta?.clase]??''}`,new Date().toLocaleString('es-CL',{timeZone:'America/Santiago'})]).catch(()=>null)??f);}e.target.value='';pintarFotos();});
   $('pss-lista').addEventListener('click',e=>{const i=e.target.closest('[data-quitar]')?.dataset.quitar;if(i!==undefined){fotos.splice(Number(i),1);pintarFotos();}});
   $('pss-cancelar').addEventListener('click',cerrarForm);
   $('pss-form').addEventListener('submit',e=>{e.preventDefault();guardarRegistro();});
-  await actualizarFaenas();pintar();await pintarMios();
+  await actualizarFaenas();pintarZonas();pintar();await pintarMios();
 }
-export async function showSenalizacion(){locales=await todos().catch(()=>locales);await actualizarFaenas();pintar();await pintarMios();}
+// The fronts with a plan, and any other front of the person that has a worksite marked «afecta la vía».
+function pintarZonas(){const previa=$('pss-zona').value,zonas=(ctx.config().zonas?.length?ctx.config().zonas:PROYECTO.comunas).filter(z=>PROYECTO.senalizacion.zonas.includes(z)||(publicadas()?.faenas??[]).some(f=>f.zona===z));
+  $('pss-zona').innerHTML=zonas.map(z=>`<option>${esc(z)}</option>`).join('');if(zonas.includes(previa))$('pss-zona').value=previa;}
+export async function showSenalizacion(){locales=await todos().catch(()=>locales);await actualizarFaenas();pintarZonas();pintar();await pintarMios();}
 
 function estadoLocal(f){
   if(retiradaAqui(f.plan))return {texto:'Retirada (pendiente de envío)',clase:'sent'};
@@ -95,7 +99,7 @@ function pintar(){
   $('pss-recibido').textContent=d?.recibido?`Planes recibidos el ${new Date(d.recibido).toLocaleString('es-CL',{timeZone:'America/Santiago'})}.`:'Todavía no se han recibido los planes: conéctate y pulsa «Actualizar planes».';
   const faenas=(d?.faenas??[]).filter(f=>f.zona===zona);
   $('pss-faenas').innerHTML=faenas.length?faenas.map(f=>{const e=estadoLocal(f),T=PROYECTO.senalizacion.tipologias,cerrada=retiradaAqui(f.plan),instalada=f.instalada||instaladaAqui(f);
-    return `<article class="card faena" data-faena="${esc(f.plan)}"><div class="record-top"><div><h3>${esc(f.plan)} · versión ${f.version}</h3><div class="record-meta">${esc(f.ubicacion)}${f.km?' · km '+esc(f.km):''}${f.sentido?' · '+esc(f.sentido):''}${f.pista?' · '+esc(f.pista):''} · ${esc(f.empresa)}</div></div><span class="status ${e.clase}">${esc(e.texto)}</span></div>
+    return `<article class="card faena" data-faena="${esc(f.plan)}"><div class="record-top"><div><h3>${esc(f.plan)} · versión ${f.version}${f.afecta_via?' · afecta la vía':''}</h3><div class="record-meta">${esc(f.ubicacion)}${f.km?' · km '+esc(f.km):''}${f.sentido?' · '+esc(f.sentido):''}${f.pista?' · '+esc(f.pista):''} · ${esc(f.empresa)}</div></div><span class="status ${e.clase}">${esc(e.texto)}</span></div>
     <p class="field-hint">${f.tipologias.map(c=>`${esc(c)} ${esc(T[c]??'')}`).join(' · ')}</p>
     <p class="field-hint">Ventana: ${fechaCL(f.ventana.desde)} a ${fechaCL(f.ventana.hasta)}, ${esc(f.ventana.horario)} · ATR: ${f.atr?`${esc(f.atr.numero)} hasta ${fechaCL(f.atr.hasta)}`:'sin ATR vigente'}</p>
     <p class="field-hint">Elementos: ${esc(f.elementos)} · Banderilleros: ${f.banderilleros}${f.vehiculo_proteccion?' · Vehículo de protección':''} · Responsable: ${esc(f.responsable)}</p>
@@ -137,7 +141,7 @@ async function guardarRegistro(){
     cola:`${cfg.senalizacionQueue}${cfg.pilot?'/_PILOTO':''}/${f.plan}/${id}.json`,estado:'pendiente',guardado:new Date().toISOString()};
   await guardar(r);locales=await todos().catch(()=>[...locales,r]);
   cerrarForm();pintar();ctx.onCambio?.();
-  ctx.toast(clase==='instalacion'&&completa(r)?'Instalación guardada: el parte diario de la ubicación queda habilitado. Enviando…':'Guardado en este dispositivo. Enviando…');
+  ctx.toast((clase==='instalacion'&&completa(r)?'Instalación guardada: las tomas de terreno de la ubicación quedan habilitadas.':'Guardado en este dispositivo.')+(!gps&&(clase==='instalacion'||clase==='retiro')?' Sin GPS: queda con observación; revisa que las fotos muestren el hito kilométrico.':'')+' Enviando…');
   await pintarMios();if(navigator.onLine)await enviarSenalizacion();
 }
 

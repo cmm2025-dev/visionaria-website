@@ -25,7 +25,7 @@ import re
 
 from psycopg.types.json import Jsonb
 
-from . import comunicaciones, correo
+from . import comunicaciones, correo, plazos
 from .dropbox import DropboxError
 
 log = logging.getLogger('parte.senalizacion')
@@ -49,7 +49,9 @@ def config():
     s = p.get('senalizacion') or {}
     return {'cola': str(s.get('cola') or '').rstrip('/'), 'estado': str((p.get('entrada') or {}).get('estado') or s.get('estado') or '').rstrip('/'),
             'zonas': list(s.get('zonas') or []), 'avisar_dias': sorted(int(x) for x in s.get('avisar_dias') or [3, 1]),
-            'fotos_min': {**FOTOS_MIN, **(s.get('fotos_min') or {})}}
+            'fotos_min': {**FOTOS_MIN, **(s.get('fotos_min') or {})},
+            # Decisiones de la Dirección del 26-12-2026 (ES-002 §6.5): aviso por fotos sin GPS acumuladas y por carga diferida.
+            'sin_gps_umbral': int(s.get('sin_gps_umbral') or 3), 'diferido_dias_habiles': int(s.get('diferido_dias_habiles') or 2)}
 
 
 def _texto(v, campo, maximo, obligatorio=True):
@@ -68,13 +70,15 @@ def _fecha(v, campo):
         raise comunicaciones.LibroError('La fecha «%s» no es válida.' % campo)
 
 
-def _avisar(conn, clave, descripcion, texto):
-    """Un aviso INT a «senalizacion», una sola vez por clave."""
+def _avisar(conn, clave, descripcion, texto, administrador=False):
+    """Un aviso INT a «senalizacion», una sola vez por clave. administrador: también al rol «administrador»."""
     if conn.execute('SELECT 1 FROM pss_avisos WHERE clave=%s', (clave,)).fetchone():
         return None
     resultado = None
     if correo.proyecto() is not None:
         para = correo.destinatarios('senalizacion') or correo.destinatarios('sso') or correo.destinatarios('plazos')
+        if administrador:
+            para = list(dict.fromkeys(para + correo.destinatarios('administrador')))
         try:
             if correo.codificacion():
                 resultado = correo.enviar(conn, 'INT', 'Señalización', para, texto, 'pss:' + clave, descripcion=descripcion[:120])
@@ -113,7 +117,9 @@ def _plan_datos(s, previa=None):
             'ventana': {'desde': desde.isoformat(), 'hasta': hasta.isoformat(), 'horario': _texto(v.get('horario'), 'horario', 80)},
             'empresa': _texto(val('empresa'), 'empresa', 80), 'responsable': _texto(val('responsable'), 'responsable en terreno', 120),
             'evaluacion': _texto(val('evaluacion'), 'evaluación de riesgos', 200, False), 'procedimiento': _texto(val('procedimiento'), 'procedimiento', 200, False),
-            'croquis': _texto(val('croquis'), 'esquema o croquis', 300, False)}
+            'croquis': _texto(val('croquis'), 'esquema o croquis', 300, False),
+            # Una faena de un frente sin plan (CPD) que gestión marca «afecta la vía» (decisión 2): se le exige plan.
+            'afecta_via': bool(val('afecta_via'))}
 
 
 def _version_actual(conn, plan):
@@ -147,9 +153,9 @@ def aplicar(conn, s, cfg=None):
             zona = str(s.get('zona') or '').strip()
             if not UBICACION.match(ubicacion):
                 raise comunicaciones.LibroError('Falta la ubicación del catálogo.')
-            if cfg['zonas'] and zona not in cfg['zonas']:
-                raise comunicaciones.LibroError('El frente %s no lleva plan de señalización.' % (zona or '(sin frente)'))
             datos = _plan_datos(s)
+            if cfg['zonas'] and zona not in cfg['zonas'] and not datos['afecta_via']:
+                raise comunicaciones.LibroError('El frente %s no lleva plan de señalización, salvo una faena marcada «afecta la vía».' % (zona or '(sin frente)'))
             n = conn.execute('SELECT count(DISTINCT plan) AS n FROM pss_versiones WHERE ubicacion=%s', (ubicacion,)).fetchone()['n'] + 1
             plan, version = 'PSS-%s-%d' % (ubicacion, n), 1
         huella = hashlib.sha256(comunicaciones.canonico({'plan': plan, 'version': version, **datos}).encode('utf-8')).hexdigest()
@@ -270,6 +276,14 @@ def registrar(conn, r, cfg=None):
     conn.execute('''INSERT INTO pss_registros (id, plan, version_plan, clase, datos, completa, momento, registrado_por, huella)
                     VALUES (%s,%s,%s,%s,%s,%s,%s,%s,%s)''',
                  (r['id'], r['plan'], r['version_plan'], r['clase'], Jsonb(datos), completa, r['momento'], r['registrado_por'], huella))
+    if r['clase'] in ('instalacion', 'retiro') and not r['gps']:
+        mes = r['momento'].astimezone(comunicaciones.CHILE).strftime('%Y-%m')
+        n = conn.execute('''SELECT count(*) AS n FROM pss_registros WHERE registrado_por=%s AND clase IN ('instalacion', 'retiro')
+                            AND datos->'gps' = 'null'::jsonb AND momento > %s''', (r['registrado_por'], r['momento'] - datetime.timedelta(days=30))).fetchone()['n']
+        if n >= cfg.get('sin_gps_umbral', 3):
+            _avisar(conn, 'sin_gps:%s:%s' % (r['registrado_por'], mes), 'Fotos de señalización sin GPS de %s' % r['registrado_por'],
+                    '%s lleva %d instalaciones o retiros sin GPS en los últimos 30 días (el último, en %s).\nRevisar que el teléfono tenga la '
+                    'ubicación activada; mientras tanto, cada foto debe mostrar el hito kilométrico u otra referencia visible.' % (r['registrado_por'], n, r['plan']))
     lugar = '%s (%s)' % (r['plan'], v['ubicacion'])
     hora = r['momento'].astimezone(comunicaciones.CHILE).strftime('%d-%m-%Y %H:%M')
     if r['clase'] == 'incidencia' or (no_cumple and r['clase'] != 'instalacion') or (r['clase'] == 'instalacion' and not completa):
@@ -387,7 +401,7 @@ def publicable(conn, cfg, hoy):
         faenas.append({'plan': p['plan'], 'version': p['version'], 'ubicacion': p['ubicacion'], 'zona': p['zona'], 'empresa': d.get('empresa'),
                        'tipologias': d.get('tipologias'), 'km': d.get('km'), 'sentido': d.get('sentido'), 'pista': d.get('pista'),
                        'ventana': d.get('ventana'), 'responsable': d.get('responsable'), 'elementos': d.get('elementos'),
-                       'banderilleros': d.get('banderilleros'), 'vehiculo_proteccion': d.get('vehiculo_proteccion'),
+                       'banderilleros': d.get('banderilleros'), 'vehiculo_proteccion': d.get('vehiculo_proteccion'), 'afecta_via': bool(d.get('afecta_via')),
                        'atr': {k: p['atr_vigente'][k] for k in ('numero', 'desde', 'hasta')} if p['atr_vigente'] else None,
                        'estado': p['estado'], 'instalada': p['instalada'], 'habilitada': p['habilitada']})
     return {'hoy': hoy.isoformat(), 'zonas': cfg['zonas'], 'faenas': faenas}
@@ -456,28 +470,41 @@ def avisos(conn, cfg=None, hoy=None):
 
 
 def partes_sin_faena(conn, cfg, hoy, dias=7):
-    """Registros del parte diario (tabla registros) de los últimos días en ubicaciones de los frentes con plan, sin una
-    faena habilitada ese día. La app los bloquea; si uno llega igual (o desde una versión vieja de la app), se avisa."""
-    if not cfg['zonas']:
+    """Registros del parte diario (tabla registros) recibidos en los últimos días en ubicaciones de los frentes con plan, o
+    con un plan marcado «afecta la vía», sin una faena habilitada el día declarado. La app bloquea el día de hoy; una
+    fecha pasada llega como «diferido» (fecha declarada y recepción en el servidor) y el servicio la revisa aquí. Si el
+    retraso pasa de los días hábiles configurados (2), el aviso va también al Administrador (decisión 3)."""
+    afectan = {r['ubicacion']: r['desde'] for r in conn.execute(
+        "SELECT ubicacion, min(registrado_en)::date AS desde FROM pss_versiones WHERE (datos->>'afecta_via')::boolean GROUP BY ubicacion").fetchall()}
+    if not cfg['zonas'] and not afectan:
         return []
+    feriados = comunicaciones.feriados_vigentes()
     avisadas = []
-    filas = conn.execute('''SELECT r.fecha, r.punto, r.comuna, min(r.registrado_por) AS por FROM registros r
-                            WHERE r.origen = 'app' AND r.anulado_en IS NULL AND NOT r.piloto AND r.comuna = ANY(%s) AND r.fecha >= %s
-                            GROUP BY r.fecha, r.punto, r.comuna''', (cfg['zonas'], hoy - datetime.timedelta(days=dias))).fetchall()
+    desde = hoy - datetime.timedelta(days=dias)
+    filas = conn.execute("""SELECT r.fecha, r.punto, r.comuna, min(r.registrado_por) AS por, min(r.recibido_en) AS recibido FROM registros r
+                            WHERE r.origen = 'app' AND r.anulado_en IS NULL AND NOT r.piloto AND (r.comuna = ANY(%s) OR r.punto = ANY(%s))
+                            AND (r.fecha >= %s OR r.recibido_en >= %s)
+                            GROUP BY r.fecha, r.punto, r.comuna""", (cfg['zonas'], list(afectan), desde, desde)).fetchall()
     for f in filas:
+        if f['comuna'] not in cfg['zonas'] and f['fecha'] < afectan.get(f['punto'], f['fecha']):
+            continue
         clave = 'parte:%s:%s' % (f['fecha'].isoformat(), f['punto'])
         if conn.execute('SELECT 1 FROM pss_avisos WHERE clave=%s', (clave,)).fetchone():
             continue
-        habilitada = False
-        for v in conn.execute('SELECT DISTINCT plan FROM pss_versiones WHERE ubicacion=%s', (f['punto'],)).fetchall():
-            if _habilitada_en(conn, v['plan'], f['fecha']):
-                habilitada = True
-                break
-        if not habilitada:
-            texto = ('Llegó un registro del parte diario de %s (%s) del %s, de %s, sin una faena habilitada ese día (plan, ATR vigente e instalación '
-                     'con fotos).\nRevisar si hubo trabajo en la vía sin señalización autorizada.' % (f['punto'], f['comuna'], f['fecha'].strftime('%d-%m-%Y'), f['por']))
-            _avisar(conn, clave, 'Parte diario sin faena habilitada en %s' % f['punto'], texto)
-            avisadas.append(clave)
+        habilitada = any(_habilitada_en(conn, v['plan'], f['fecha'])
+                         for v in conn.execute('SELECT DISTINCT plan FROM pss_versiones WHERE ubicacion=%s', (f['punto'],)).fetchall())
+        if habilitada:
+            continue
+        recibido = f['recibido'].astimezone(comunicaciones.CHILE).date()
+        retraso = plazos.habiles_restantes(f['fecha'], recibido, feriados) if recibido > f['fecha'] else 0
+        diferido = recibido > f['fecha']
+        texto = ('Llegó un registro del parte diario de %s (%s) del %s, de %s, sin una faena habilitada ese día (plan, ATR vigente e instalación '
+                 'con fotos).%s\nRevisar si hubo trabajo en la vía sin señalización autorizada.' % (
+                     f['punto'], f['comuna'], f['fecha'].strftime('%d-%m-%Y'), f['por'],
+                     ' Carga diferida: recibido el %s, %d día%s hábil%s después.' % (recibido.strftime('%d-%m-%Y'), retraso, '' if retraso == 1 else 's', '' if retraso == 1 else 'es')
+                     if diferido else ''))
+        _avisar(conn, clave, 'Parte diario sin faena habilitada en %s' % f['punto'], texto, administrador=retraso > cfg.get('diferido_dias_habiles', 2))
+        avisadas.append(clave)
     return avisadas
 
 

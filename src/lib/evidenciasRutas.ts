@@ -3,7 +3,7 @@ import path from 'path';
 import { NextRequest, NextResponse } from 'next/server';
 import { accesoEvidencias, requireEvidenciasTech } from '@/lib/evidenciasAuth';
 import { emailInAllowlists } from '@/lib/session';
-import { evidenciasBase, getProject, hasProjectRole, type Project } from '@/lib/projects';
+import { evidenciasBase, getProject, hasProjectRole, senalizacionDe, type Project } from '@/lib/projects';
 import {
   evidenciasAlias, evidenciasLevantamientoQueue, evidenciasParteQueue, evidenciasPilotMode, evidenciasRoot, mintDropboxToken,
   prepararSubida, raizSegura, rutaProhibida,
@@ -121,7 +121,7 @@ async function proyectoModulo(project: ConEvidencias): Promise<string> {
     hechos: e.hechos ? { tipos: e.hechos.tipos } : null,
     personal: !!e.personal,
     sso: e.sso ? { tipos: e.sso.tipos, verificaciones: e.sso.verificaciones } : null,
-    senalizacion: e.senalizacion ? { zonas: e.senalizacion.zonas, tipologias: e.senalizacion.tipologias, listas: e.senalizacion.listas, fotosMin: e.senalizacion.fotosMin } : null,
+    senalizacion: senalizacionDe(project) ? { zonas: e.senalizacion!.zonas, tipologias: e.senalizacion!.tipologias, listas: e.senalizacion!.listas, fotosMin: e.senalizacion!.fotosMin } : null,
     capturaPorEtapas: c.capturaPorEtapas,
     // Paths are stored relative to the root's label, never as Dropbox names them (see EvidenciasConfig.env.raizId).
     raizPorId: !!e.env.raizId,
@@ -272,9 +272,9 @@ export async function configApp(req: NextRequest, slug: string) {
       empresa: externo ? persona?.empresa ?? null : null,
     } : {}),
     // «Faena del día»: field staff, management and external supervisors (only their company's worksites).
-    ...(raiz && project.evidencias.senalizacion && (completo || externo) ? {
-      senalizacionQueue: `${raiz}/${project.evidencias.senalizacion.cola.replace(/^\/+|\/+$/g, '')}`,
-      senalizacionFolder: `${raiz}/${project.evidencias.senalizacion.carpeta.replace(/^\/+|\/+$/g, '')}`,
+    ...(raiz && senalizacionDe(project) && (completo || externo) ? {
+      senalizacionQueue: `${raiz}/${project.evidencias.senalizacion!.cola.replace(/^\/+|\/+$/g, '')}`,
+      senalizacionFolder: `${raiz}/${project.evidencias.senalizacion!.carpeta.replace(/^\/+|\/+$/g, '')}`,
     } : {}),
     ...(raiz && puedeHechos(project, acceso) ? {
       hechosQueue: `${raiz}/${project.evidencias.hechos!.cola.replace(/^\/+|\/+$/g, '')}`,
@@ -394,7 +394,7 @@ async function motivoRutaSubida(project: ConEvidencias, acceso: AccesoEvidencias
       return partes.length === 1 && ARCHIVO_REGISTRO.test(partes[0]) ? null : 'El nombre del registro no es válido.';
     }
   }
-  const senal = project.evidencias.senalizacion;
+  const senal = senalizacionDe(project);
   if (raiz && senal) {
     // Signage: <carpeta>/[_PILOTO/]<AAAA-MM>/<plan>/<foto> and <cola>/[_PILOTO/]<plan>/<registro>.json, for an open plan in
     // the person's zones; an external account only for its company's plans.
@@ -411,7 +411,7 @@ async function motivoRutaSubida(project: ConEvidencias, acceso: AccesoEvidencias
       if (!forma) return 'La ruta de la señalización no es válida.';
       const publicadas = await faenasPublicadas(project);
       const faena = publicadas ? faenasPara(publicadas, acceso, zonas).faenas.find(f => f.plan === partes[archivo ? 1 : 0]) : undefined;
-      if (!faena || !zonas.includes(faena.zona)) return acceso.externo ? 'Ese plan no es de tu empresa o no está abierto.' : 'Ese plan no está abierto.';
+      if (!faena) return acceso.externo ? 'Ese plan no es de tu empresa o no está abierto.' : 'Ese plan no está abierto.';
       return null;
     }
   }
@@ -534,7 +534,7 @@ export async function personalApp(req: NextRequest, slug: string) {
 export async function faenasApp(req: NextRequest, slug: string) {
   const project = proyectoEvidencias(req, slug);
   if (!project) return noExiste();
-  if (!project.evidencias.senalizacion) return noExiste();
+  if (!senalizacionDe(project)) return noExiste();
   const acceso = await accesoEvidencias(req, project);
   if (!acceso || !(acceso.completo || acceso.externo)) return sinAcceso();
   const datos = await faenasPublicadas(project);

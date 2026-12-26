@@ -172,6 +172,7 @@ export function cuerpoSolicitud(entrada: Record<string, unknown>): Record<string
       const x = texto(entrada[k], n, m);
       if (x) c[k] = x;
     }
+    if (entrada.afecta_via === true) c.afecta_via = true;
     if (plan) return { ...c, plan, motivo: texto(entrada.motivo, 'motivo del cambio', 500, true) };
     const ubicacion = texto(entrada.ubicacion, 'ubicación', 20, true)!;
     if (!/^[A-Za-z0-9-]{2,20}$/.test(ubicacion)) throw new Error('La ubicación no es válida.');

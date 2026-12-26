@@ -68,6 +68,7 @@ const env = {
   PROYECTO_CAR_DROPBOX_ID: ID_RAIZ_CAR,
   // Relative to the root, so it follows the root by id.
   PROYECTO_CAR_COLA_PARTE: 'Nucleo/Colas/Parte diario',
+  PROYECTO_CAR_SENALIZACION: 'true',
 };
 for (const k of Object.keys(env)) if (env[k] === '') delete env[k];
 
@@ -198,11 +199,12 @@ async function http() {
   ver('una ruta de señalización fuera de forma, no', (await subida(U.tcar, `${RAIZ_CAR}/Nucleo/Senalizacion/_PILOTO/2027-04/x.jpg`)).status === 403);
   const sen = '/api/intranet/proyectos/costa-arauco/senalizacion';
   const gs = await pedir(U.gcar, sen);
-  ver('gestión abre «Señalización», con las ubicaciones de los frentes con plan', gs.status === 200 && gs.json.ubicaciones.some(u => u.codigo === 'R160-17') && !gs.json.ubicaciones.some(u => u.zona === 'CPD'), JSON.stringify(gs.json?.ubicaciones?.slice(0, 3)));
+  ver('gestión abre «Señalización», con el catálogo y los frentes con plan', gs.status === 200 && gs.json.ubicaciones.some(u => u.codigo === 'R160-17') && JSON.stringify(gs.json.zonas) === '["R160","LPR"]', JSON.stringify(gs.json?.ubicaciones?.slice(0, 3)));
   ver('terreno CAR y el externo no', (await pedir(U.tcar, sen)).status === 403 && (await pedir(U.externo, sen)).status === 403);
   ver('sin sesión, no; DPR no tiene «Señalización»', (await pedir(null, sen)).status === 401 && (await pedir(U.gdpr, '/api/intranet/proyectos/dpr-antofagasta/senalizacion')).status === 404);
   const PSS = { accion: 'pss_plan', ubicacion: 'R160-17', tipologias: ['SG-01'], elementos: '20 conos', banderilleros: 1, empresa: 'Dictek', responsable: 'Supervisor', ventana: { desde: '2027-04-01', hasta: '2027-04-30', horario: '09:00 a 17:00' } };
   ver('un plan en CPD (bajo techo) no', (await pedir(U.gcar, sen, { metodo: 'POST', cuerpo: { ...PSS, ubicacion: 'CPD-CHI' } })).status === 400);
+  ver('salvo una faena marcada «afecta la vía» (aquí sin Dropbox: 503)', (await pedir(U.gcar, sen, { metodo: 'POST', cuerpo: { ...PSS, ubicacion: 'CPD-CHI', tipologias: ['SG-06'], afecta_via: true } })).status === 503);
   ver('una ubicación fuera del catálogo, no', (await pedir(U.gcar, sen, { metodo: 'POST', cuerpo: { ...PSS, ubicacion: 'R160-99' } })).status === 400);
   ver('un plan válido va a la cola (aquí sin Dropbox: 503)', (await pedir(U.gcar, sen, { metodo: 'POST', cuerpo: PSS })).status === 503);
   ver('una ATR que vence antes de empezar, no', (await pedir(U.gcar, sen, { metodo: 'POST', cuerpo: { accion: 'pss_atr', plan: 'PSS-R160-17-1', version: 1, numero: 'A', desde: '2027-04-10', hasta: '2027-04-01' } })).status === 400);
@@ -545,7 +547,15 @@ async function pantallaFaena() {
   await page.selectOption('#commune', 'CPD');
   await page.selectOption('#point', 'CPD-CHI');
   await page.waitForTimeout(200);
-  ver('CPD (bajo techo) no lleva plan: nunca se bloquea', !(await page.isVisible('#faena-aviso')));
+  ver('CPD (bajo techo) no lleva plan: no se bloquea', !(await page.isVisible('#faena-aviso')));
+  // Una faena de CPD marcada «afecta la vía» sí exige plan, ATR e instalación.
+  await page.evaluate(f => { f.faenas.push({ ...f.faenas[0], plan: 'PSS-CPD-CHI-1', ubicacion: 'CPD-CHI', zona: 'CPD', tipologias: ['SG-06'], afecta_via: true }); localStorage.setItem('visionaria-faenas-v1-costa-arauco', JSON.stringify(f)); }, faenasPrueba(false));
+  await page.selectOption('#point', 'CPD-CUR'); await page.selectOption('#point', 'CPD-CHI'); await page.selectOption('#activity', { index: 1 }); await page.waitForTimeout(200);
+  ver('una faena de CPD marcada «afecta la vía» sí se bloquea', await page.isVisible('#faena-aviso') && (await page.textContent('#faena-aviso')).includes('PSS-CPD-CHI-1'), await page.textContent('#faena-aviso'));
+  await page.selectOption('#commune', 'R160');
+  await page.selectOption('#point', 'R160-18'); await page.selectOption('#activity', 'Malla de puesta a tierra');
+  await page.fill('#date', '2026-12-01'); await page.dispatchEvent('#date', 'change'); await page.waitForTimeout(200);
+  ver('una fecha pasada no se bloquea: se avisa que queda como diferido', (await page.textContent('#faena-aviso')).includes('diferido') && !(await page.textContent('#faena-aviso')).includes('bloqueadas'), await page.textContent('#faena-aviso'));
   ver('sin errores de JavaScript', errores.length === 0, errores.join(' | '));
   await browser.close();
 }
@@ -846,6 +856,18 @@ try {
   const sinIdEnv = { ...env };
   delete sinIdEnv.PROYECTO_CAR_DROPBOX_ID;
   await conSitio(sinIdEnv, sinId);
+  // The signage module is off until the first road-work authorization is about to be issued (ES-002 §6.5, decision 8).
+  const sinSenal = { ...env };
+  delete sinSenal.PROYECTO_CAR_SENALIZACION;
+  await conSitio(sinSenal, async () => {
+    console.log('Señalización apagada (hasta la primera autorización)');
+    const cfg = (await pedir(U.tcar, '/api/evidencias/p/costa-arauco/config')).json ?? {};
+    ver('la app no recibe la cola ni la pantalla', !cfg.senalizacionQueue && (await pedir(U.tcar, '/api/evidencias/p/costa-arauco/faenas')).status === 404);
+    const modulo = await (await fetch(BASE + '/api/evidencias/p/costa-arauco/assets/proyecto.mjs', { headers: { cookie: `visionaria_intranet_session=${cookie(U.tcar)}` } })).text();
+    ver('ni la regla del bloqueo: el parte diario de R160 sigue como antes', modulo.includes('"senalizacion":null'), modulo.slice(0, 200));
+    ver('la Intranet no tiene «Señalización»', (await pedir(U.gcar, '/api/intranet/proyectos/costa-arauco/senalizacion')).status === 404);
+    ver('ni enlaces de subida a su carpeta', (await subida(U.tcar, `${RAIZ_CAR}/Nucleo/Colas/Senalizacion/_PILOTO/PSS-R160-17-1/0123abcd-0000-4000-8000-00000000000b.json`)).status === 403);
+  });
 } catch (error) {
   fallas++;
   console.error('ERROR', error.message, salidaError.slice(-500));

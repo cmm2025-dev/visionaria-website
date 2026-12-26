@@ -33,6 +33,9 @@
     "senalizacion": [
       "cmejias@visionaria.cl",
       "iandaur@visionaria.cl"
+    ],
+    "administrador": [
+      "iandaur@visionaria.cl"
     ]
   },
   "feriados": [
@@ -219,6 +222,8 @@
     "fotos_min": {
       "instalacion": 2,
       "retiro": 2
-    }
+    },
+    "sin_gps_umbral": 3,
+    "diferido_dias_habiles": 2
   }
 }

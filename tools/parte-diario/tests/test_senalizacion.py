@@ -181,6 +181,37 @@ class Servicio(base.Base):
         self.assertEqual(sorted(partes), ['parte:2027-04-10:R160-10', 'parte:2027-04-10:R160-11'])
         self.assertEqual(S.partes_sin_faena(self.conn, CFG, D(2027, 4, 11)), [])
 
+    def test_decisiones_de_la_direccion(self):
+        # 2. CPD no lleva plan, salvo una faena marcada «afecta la vía»; entonces su parte diario se revisa.
+        with self.assertRaisesRegex(L.LibroError, 'afecta la vía'):
+            self.sol(**plan(ubicacion='CPD-CHI', zona='CPD'))
+        self.conn.rollback()
+        p = self.sol(**plan(ubicacion='CPD-CHI', zona='CPD', tipologias=['SG-06'], afecta_via=True))['plan']
+        self.assertTrue(S.estado_plan(self.conn, p, D(2027, 4, 5))['datos']['afecta_via'])
+        self.assertTrue(next(f for f in S.publicable(self.conn, CFG, D(2027, 4, 5))['faenas'] if f['plan'] == p)['afecta_via'])
+        # 3. Carga diferida: un parte de una fecha sin faena habilitada, recibido 4 días hábiles después, avisa también al Administrador.
+        self.conn.execute("INSERT INTO comunas (comuna, prefijo) VALUES ('CPD', 'CAR') ON CONFLICT DO NOTHING")
+        self.conn.execute('''INSERT INTO registros (id, comuna, fila, id_planilla, fecha, punto, hecho, registrado_por, origen, recibido_en)
+                             VALUES (%s,'CPD',950,'CAR-P0950','2027-04-05','CPD-CHI','E01',%s,'app','2027-04-09T12:00:00-03:00')''', ('app-dif-' + uuid.uuid4().hex[:8], base.JP))
+        self.conn.commit()
+        enviados = []
+        orig = S._avisar
+        S._avisar = lambda conn, clave, d, t, administrador=False: (enviados.append((clave, administrador, t)), orig(conn, clave, d, t, administrador))[1]
+        try:
+            S.partes_sin_faena(self.conn, CFG, D(2027, 4, 10))
+        finally:
+            S._avisar = orig
+        clave, admin, texto = next(e for e in enviados if e[0] == 'parte:2027-04-05:CPD-CHI')
+        self.assertTrue(admin)
+        self.assertIn('Carga diferida', texto)
+        self.assertIn('4 días hábiles', texto)
+        # 4. Sin GPS: la tercera instalación o retiro sin GPS en 30 días avisa (una vez al mes).
+        q = self.sol(**plan(ubicacion='R160-14'))['plan']
+        por = 'sin.gps@visionaria.cl'
+        for i in range(3):
+            self.reg('instalacion', q, gps=None, registrado_por=por, momento='2027-04-0%dT09:00:00-03:00' % (i + 2))
+        self.assertTrue(self.conn.execute('SELECT 1 FROM pss_avisos WHERE clave=%s', ('sin_gps:%s:2027-04' % por,)).fetchone())
+
     def test_ingesta_de_la_cola(self):
         p = self.sol(**plan(ubicacion='R160-12'))['plan']
         bueno = {'version': 1, 'id': 'pss-cola-0001', 'clase': 'inspeccion', 'plan': p, 'version_plan': 1, 'momento': '2027-04-05T11:00:00-03:00',

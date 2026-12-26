@@ -151,7 +151,8 @@ export interface EvidenciasConfig {
    * Señalización y segregación (Costa Arauco, ES-002 §6): the «Faena del día» screen (installation with its checklist
    * and photos with GPS, inspections, incidents and removal) and the lock on the parte diario of a location in the
    * `zonas` that has no enabled worksite (plan, road-work authorization in force and complete installation). Folders
-   * relative to the root (by id); `estado` is the faenas.json the office service publishes.
+   * relative to the root (by id); `estado` is the faenas.json the office service publishes. A worksite of another front
+   * (CPD) that management marks «afecta la vía» takes a plan too. Only field shots are locked: documents are handed in apart.
    */
   senalizacion?: {
     cola: string; carpeta: string; estado: string; zonas: string[]; tipologias: Record<string, string>;
@@ -172,6 +173,12 @@ export interface EvidenciasConfig {
     raizId?: string;
     alias: string;
     piloto: string;
+    /**
+     * Turns the signage module on («true»). Off by default: it is published when the first road-work authorization is
+     * about to be issued (ES-002 §6.5, decision 8), because from then on no field shot of the fronts with a plan is saved
+     * without plan, authorization and installation.
+     */
+    senalizacion?: string;
     colaParte: string;
     colaLevantamiento: string;
     verTodo: string;
@@ -411,6 +418,7 @@ export const PROJECTS: Project[] = [
         dropbox: { appKey: 'PROYECTO_CAR_DROPBOX_APP_KEY', appSecret: 'PROYECTO_CAR_DROPBOX_APP_SECRET', refreshToken: 'PROYECTO_CAR_DROPBOX_REFRESH_TOKEN' },
         alias: 'PROYECTO_CAR_DROPBOX_ALIAS',
         piloto: 'PROYECTO_CAR_PILOTO',
+        senalizacion: 'PROYECTO_CAR_SENALIZACION',
         colaParte: 'PROYECTO_CAR_COLA_PARTE',
         colaLevantamiento: 'PROYECTO_CAR_COLA_LEVANTAMIENTO',
         verTodo: 'PROYECTO_CAR_VER_TODO',
@@ -421,6 +429,13 @@ export const PROJECTS: Project[] = [
     comunicaciones: { cola: 'Nucleo/Colas/Comunicaciones' },
   },
 ];
+
+/** The signage module's configuration, only while it is turned on (see EvidenciasConfig.env.senalizacion). */
+export function senalizacionDe(project: Project | undefined | null) {
+  const s = project?.evidencias?.senalizacion;
+  const v = s ? process.env[project!.evidencias!.env.senalizacion ?? '']?.trim().toLowerCase() : undefined;
+  return v === 'true' || v === '1' ? s : undefined;
+}
 
 export function getProject(slug: string): Project | undefined {
   return PROJECTS.find(p => p.slug === slug);
@@ -488,7 +503,7 @@ export async function projectsFor(email: string, locale: string): Promise<Projec
       status: p.status,
       roles: roles.map(id => ({ id, label: ROLE_LABEL[id] })),
       modules: p.modules
-        .filter(m => m.roles.some(r => roles.includes(r)))
+        .filter(m => m.roles.some(r => roles.includes(r)) && (m.id !== 'senalizacion' || !!senalizacionDe(p)))
         .map(m => ({
           id: m.id,
           title: m.title,

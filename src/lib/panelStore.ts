@@ -153,7 +153,7 @@ export interface PssPlan {
   plan: string; version: number; ubicacion: string; zona: string;
   datos: { tipologias: string[]; km: string | null; sentido: string | null; pista: string | null; elementos: string; banderilleros: number;
     vehiculo_proteccion: boolean; ventana: { desde: string; hasta: string; horario: string }; empresa: string; responsable: string;
-    evaluacion: string | null; procedimiento: string | null; croquis: string | null; motivo?: string };
+    evaluacion: string | null; procedimiento: string | null; croquis: string | null; motivo?: string; afecta_via?: boolean };
   versiones: { version: number; por: string; registrado_en: string; motivo: string | null }[];
   atr: PssAtr[]; atr_vigente: PssAtr | null; estado: string; instalada: boolean; habilitada: boolean; cerrado: boolean;
   cierre: { motivo: string; por: string } | null; registros: PssRegistro[];

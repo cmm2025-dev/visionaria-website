@@ -271,3 +271,8 @@ Con el bloque `senalizacion` de `proyecto.json` (cola, frentes que llevan plan, 
   faena habilitada (plan abierto, ATR vigente hoy e instalación completa de la versión actual).
 - Avisa la ATR por vencer, la señalización instalada sin ATR, lo que no cumple, las incidencias y el parte diario que
   llegue de una ubicación sin faena habilitada ese día.
+- Un frente sin plan (CPD) lo exige solo para una faena marcada «afecta la vía». Un parte con fecha pasada no se
+  bloquea: se revisa contra la faena de ese día y, si llegó más de `diferido_dias_habiles` (2) después, el aviso va
+  también a `destinatarios.administrador`. Con `sin_gps_umbral` (3) instalaciones o retiros sin GPS en 30 días, avisa.
+- **Encendido:** el módulo parte apagado. Se enciende cuando esté por emitirse la primera autorización, con este bloque
+  en `proyecto.json` y `PROYECTO_CAR_SENALIZACION=true` en la web.

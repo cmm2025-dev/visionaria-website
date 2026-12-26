@@ -28,6 +28,8 @@ const conNombre=x=>(PROYECTO.ejecutoresConNombre??[]).includes(x);
 // Signage (Costa Arauco, ES-002 §6): in the fronts with a plan, today's parte diario of a location needs an enabled
 // worksite (plan, road-work authorization in force and complete installation). A past date is checked by the office.
 function bloqueoFaena(){if(!E||!PROYECTO.senalizacion)return '';const p=ubicacionActual();if(!p||$('date').value!==chileDate())return '';const h=faenaHabilitada(p.code,p.commune);return h.requiere&&!h.ok?h.motivo:'';}
+// A past date is not locked: it is saved as «diferido» (declared date and the server's reception) and the office checks it.
+function avisoDiferido(){if(!E||!PROYECTO.senalizacion)return '';const p=ubicacionActual();if(!p||!$('date').value||$('date').value>=chileDate())return '';return faenaHabilitada(p.code,p.commune).requiere?'Fecha pasada: se guarda como diferido, con la fecha declarada y la de recepción. La oficina revisa si la faena estaba habilitada ese día.':'';}
 const ubicacionActual=()=>points.find(p=>p.code===$('point').value&&p.commune===$('commune').value);
 function etapaActual(){return E?etapasDe(ubicacionActual()).find(e=>e.label===$('activity').value)??null:null;}
 const protoSlots=()=>{if(!E)return PROTOCOL.filter(s=>!s.antenna||$('proto-antenna').checked);const e=etapaActual();
@@ -70,7 +72,7 @@ function renderProtocol(){
     // Contract rule (cl. 25.2): avoid the faces of road users; anything that gets buried is photographed before covering it.
     $('proto-slots').insertAdjacentHTML('beforeend','<p class="field-hint">Evita los rostros de usuarios de la vía. Lo que queda enterrado se fotografía antes de taparlo.</p>');}
   $('proto-count').textContent=`${slots.filter(s=>protoDraft[s.code]?.length).length}/${slots.length} tomas`;
-  if($('faena-aviso')){const b=bloqueoFaena();$('faena-aviso').textContent=b?`Parte diario bloqueado: ${b}`:'';$('faena-aviso').hidden=!b;}
+  if($('faena-aviso')){const b=bloqueoFaena(),d=b?'':avisoDiferido();$('faena-aviso').textContent=b?`Tomas de terreno bloqueadas: ${b}`:d;$('faena-aviso').hidden=!b&&!d;$('faena-aviso').classList.toggle('diferido',!b&&!!d);}
   renderDraft();
 }
 function setMode(next){

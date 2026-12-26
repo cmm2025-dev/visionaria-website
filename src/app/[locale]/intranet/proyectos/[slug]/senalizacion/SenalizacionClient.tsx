@@ -27,7 +27,7 @@ function Etiqueta({ children }: { children: ReactNode }) {
 }
 
 const PLAN_VACIO = { ubicacion: '', tipologias: [] as string[], km: '', sentido: '', pista: '', elementos: '', banderilleros: 0, vehiculo_proteccion: false,
-  ventana: { desde: '', hasta: '', horario: '' }, empresa: '', responsable: '', evaluacion: '', procedimiento: '', croquis: '', motivo: '' };
+  ventana: { desde: '', hasta: '', horario: '' }, empresa: '', responsable: '', evaluacion: '', procedimiento: '', croquis: '', motivo: '', afecta_via: false };
 type FichaPlan = typeof PLAN_VACIO;
 
 export default function SenalizacionClient({ locale, slug, nombre }: { locale: string; slug: string; nombre: string }) {
@@ -36,6 +36,7 @@ export default function SenalizacionClient({ locale, slug, nombre }: { locale: s
   const [datos, setDatos] = useState<PanelSenalizacion | null>(null);
   const [ubicaciones, setUbicaciones] = useState<Ubicacion[]>([]);
   const [tipologias, setTipologias] = useState<Record<string, string>>({});
+  const [zonas, setZonas] = useState<string[]>([]);
   const [solicitudes, setSolicitudes] = useState<LibroSolicitud[]>([]);
   const [verCerrados, setVerCerrados] = useState(false);
   const [nuevo, setNuevo] = useState(false);
@@ -51,6 +52,7 @@ export default function SenalizacionClient({ locale, slug, nombre }: { locale: s
       setDatos(data.senalizacion);
       setUbicaciones(data.ubicaciones ?? []);
       setTipologias(data.tipologias ?? {});
+      setZonas(data.zonas ?? []);
       setSolicitudes(data.solicitudes ?? []);
       setStatus('ready');
     } catch {
@@ -92,8 +94,9 @@ export default function SenalizacionClient({ locale, slug, nombre }: { locale: s
           <h1 className="text-3xl font-extrabold">Señalización</h1>
           <p className="mt-3 text-slate-300 max-w-3xl">
             Un plan por faena, con la tipología del Plan de Gestión de Tránsito. Todo cambio de pista, horario o tipología es una versión nueva,
-            y cada versión necesita su Autorización de Trabajo en Ruta. La app no deja anotar el parte diario de una ubicación sin una faena
-            habilitada: plan abierto, ATR vigente e instalación con su lista de verificación y fotos.
+            y cada versión necesita su Autorización de Trabajo en Ruta y una instalación nueva: pide de una vez las variantes previsibles de una
+            ubicación, porque cada autorización puede tardar hasta tres días hábiles. La app no deja guardar tomas de terreno de una ubicación
+            sin una faena habilitada: plan abierto, ATR vigente e instalación con su lista de verificación y fotos.
           </p>
         </div>
       </div>
@@ -133,7 +136,7 @@ export default function SenalizacionClient({ locale, slug, nombre }: { locale: s
             {nuevo && (
               <div className="rounded-xl border p-6" style={tarjeta}>
                 <h2 className="text-lg font-bold mb-4">Nuevo plan de señalización</h2>
-                <FormPlan ubicaciones={ubicaciones} tipologias={tipologias} inicial={PLAN_VACIO}
+                <FormPlan ubicaciones={ubicaciones} tipologias={tipologias} zonas={zonas} inicial={PLAN_VACIO}
                   enviar={async f => { const ok = await enviar({ accion: 'pss_plan', ...f, motivo: undefined }); if (ok) setNuevo(false); return ok; }} />
               </div>
             )}
@@ -146,9 +149,11 @@ export default function SenalizacionClient({ locale, slug, nombre }: { locale: s
   );
 }
 
-function FormPlan({ ubicaciones, tipologias, inicial, version, enviar }: { ubicaciones: Ubicacion[]; tipologias: Record<string, string>; inicial: FichaPlan; version?: number; enviar: (f: FichaPlan) => Promise<boolean> }) {
+function FormPlan({ ubicaciones, tipologias, zonas, inicial, version, enviar }: { ubicaciones: Ubicacion[]; tipologias: Record<string, string>; zonas: string[]; inicial: FichaPlan; version?: number; enviar: (f: FichaPlan) => Promise<boolean> }) {
   const [f, setF] = useState<FichaPlan>(inicial);
   const set = (k: keyof FichaPlan, v: unknown) => setF({ ...f, [k]: v });
+  // A front without plans (CPD, indoors): only a worksite that affects the road takes one.
+  const fueraDeVia = !version && !!f.ubicacion && !zonas.includes(ubicaciones.find(u => u.codigo === f.ubicacion)?.zona ?? '');
   return (
     <form className="flex flex-col gap-3" onSubmit={async ev => { ev.preventDefault(); if (await enviar(f) && !version) setF(PLAN_VACIO); }}>
       {!version && (
@@ -158,6 +163,10 @@ function FormPlan({ ubicaciones, tipologias, inicial, version, enviar }: { ubica
             {ubicaciones.map(u => <option key={u.codigo} value={u.codigo}>{u.codigo} · {u.nombre}</option>)}
           </select>
         </Etiqueta>
+      )}
+      {fueraDeVia && (
+        <label className="flex items-start gap-2 text-sm"><input type="checkbox" className="mt-1" checked={f.afecta_via} onChange={e => set('afecta_via', e.target.checked)} />
+          <span>Esta faena afecta la vía (recinto dentro de una plaza de peaje, o ingreso de camiones o maquinaria). Este frente no lleva plan por defecto: al marcarla, sus tomas de terreno quedan bloqueadas sin plan, autorización e instalación.</span></label>
       )}
       <fieldset className="text-xs text-slate-400">
         <legend className="mb-1">Tipología (Plan de Gestión de Tránsito)</legend>
@@ -193,7 +202,7 @@ function FormPlan({ ubicaciones, tipologias, inicial, version, enviar }: { ubica
         <Etiqueta>Esquema o croquis (archivo)<input maxLength={300} className={campo} style={estiloCampo} value={f.croquis} onChange={e => set('croquis', e.target.value)} /></Etiqueta>
       </div>
       {version !== undefined && <Etiqueta>Motivo del cambio<input required maxLength={500} className={campo} style={estiloCampo} value={f.motivo} onChange={e => set('motivo', e.target.value)} /></Etiqueta>}
-      <button type="submit" disabled={!f.tipologias.length} className={boton} style={{ borderColor: 'var(--border)', opacity: f.tipologias.length ? 1 : 0.5 }}>
+      <button type="submit" disabled={!f.tipologias.length || (fueraDeVia && !f.afecta_via)} className={boton} style={{ borderColor: 'var(--border)', opacity: f.tipologias.length && !(fueraDeVia && !f.afecta_via) ? 1 : 0.5 }}>
         {version !== undefined ? `Registrar la versión ${version + 1}` : 'Registrar el plan'}
       </button>
     </form>
@@ -206,13 +215,13 @@ function Plan({ p, slug, tipologias, ubicaciones, enviar }: { p: PssPlan; slug: 
   const [cerrar, setCerrar] = useState('');
   const [editar, setEditar] = useState(false);
   const d = p.datos;
-  const inicial: FichaPlan = { ...PLAN_VACIO, ...Object.fromEntries(Object.entries(d).map(([k, v]) => [k, v ?? ''])), ventana: d.ventana, motivo: '' } as FichaPlan;
+  const inicial: FichaPlan = { ...PLAN_VACIO, ...Object.fromEntries(Object.entries(d).map(([k, v]) => [k, v ?? ''])), ventana: d.ventana, motivo: '', afecta_via: !!d.afecta_via } as FichaPlan;
   return (
     <article className="rounded-xl border p-6 flex flex-col gap-4" style={tarjeta}>
       <div className="flex flex-wrap items-start justify-between gap-3">
         <div>
           <h2 className="text-lg font-bold">{p.plan} <span className="text-slate-400 font-normal">versión {p.version}</span></h2>
-          <p className="text-sm text-slate-400">{p.ubicacion} · {p.zona}{d.km ? ` · km ${d.km}` : ''}{d.sentido ? ` · ${d.sentido}` : ''}{d.pista ? ` · ${d.pista}` : ''} · {d.empresa} · responsable {d.responsable}</p>
+          <p className="text-sm text-slate-400">{p.ubicacion} · {p.zona}{d.afecta_via ? ' (afecta la vía)' : ''}{d.km ? ` · km ${d.km}` : ''}{d.sentido ? ` · ${d.sentido}` : ''}{d.pista ? ` · ${d.pista}` : ''} · {d.empresa} · responsable {d.responsable}</p>
         </div>
         <span className="text-xs font-semibold rounded-full px-3 py-1" style={{ background: 'rgba(100,116,139,.12)', color: colorEstado(p.estado) }}>{p.estado}</span>
       </div>
@@ -273,7 +282,7 @@ function Plan({ p, slug, tipologias, ubicaciones, enviar }: { p: PssPlan; slug: 
       )}
       {editar && !p.cerrado && (
         <div className="rounded-xl border p-4" style={{ borderColor: 'var(--border)' }}>
-          <FormPlan ubicaciones={ubicaciones} tipologias={tipologias} inicial={inicial} version={p.version}
+          <FormPlan ubicaciones={ubicaciones} tipologias={tipologias} zonas={[]} inicial={inicial} version={p.version}
             enviar={async f => { const { ubicacion: _u, ...resto } = f; void _u; const ok = await enviar({ accion: 'pss_plan', plan: p.plan, ...resto }); if (ok) setEditar(false); return ok; }} />
         </div>
       )}

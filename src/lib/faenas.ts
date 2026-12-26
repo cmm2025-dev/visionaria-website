@@ -1,4 +1,4 @@
-import type { Project } from '@/lib/projects';
+import { senalizacionDe, type Project } from '@/lib/projects';
 import type { AccesoEvidencias } from '@/lib/evidenciasAuth';
 import { evidenciasRoot, leerJsonDropbox } from '@/lib/dropboxServer';
 
@@ -12,14 +12,14 @@ export interface Faena {
   plan: string; version: number; ubicacion: string; zona: string; empresa: string; tipologias: string[];
   km: string | null; sentido: string | null; pista: string | null; ventana: { desde: string; hasta: string; horario: string };
   responsable: string; elementos: string; banderilleros: number; vehiculo_proteccion: boolean;
-  atr: { numero: string; desde: string; hasta: string } | null; estado: string; instalada: boolean; habilitada: boolean;
+  atr: { numero: string; desde: string; hasta: string } | null; afecta_via?: boolean; estado: string; instalada: boolean; habilitada: boolean;
 }
 export interface FaenasPublicadas { hoy: string; zonas: string[]; faenas: Faena[] }
 
 const cache = new Map<string, { datos: FaenasPublicadas | null; hasta: number }>();
 
 export async function faenasPublicadas(project: Project): Promise<FaenasPublicadas | null> {
-  const s = project.evidencias?.senalizacion;
+  const s = senalizacionDe(project);
   const raiz = evidenciasRoot(project);
   if (!s || !raiz) return null;
   const previo = cache.get(project.slug);
