@@ -293,6 +293,123 @@ CREATE TABLE IF NOT EXISTS com_importaciones (
   folios          jsonb NOT NULL DEFAULT '[]',
   importado_en    timestamptz NOT NULL DEFAULT clock_timestamp()
 );
+-- Personal habilitado (E3): cada versión de la lista que publica Prevención (sin RUT ni datos personales más allá de
+-- nombre, empresa, cargo, tareas y vigencia), la asistencia en faena y los avisos.
+CREATE TABLE IF NOT EXISTS personal_versiones (
+  id              bigserial PRIMARY KEY,
+  content_hash    text NOT NULL UNIQUE,
+  archivo         text NOT NULL,
+  publicada       date,                        -- la fecha del nombre del archivo (_AAAA-MM-DD)
+  leido_en        timestamptz NOT NULL DEFAULT clock_timestamp()
+);
+ALTER TABLE personal_versiones ADD COLUMN IF NOT EXISTS publicada date;
+CREATE TABLE IF NOT EXISTS habilitaciones (
+  version_id      bigint NOT NULL REFERENCES personal_versiones (id),
+  trabajador_id   text NOT NULL,               -- interno, nunca un RUT
+  nombre          text NOT NULL,
+  empresa         text NOT NULL,
+  cargo           text,
+  zonas           jsonb NOT NULL,
+  tareas          jsonb NOT NULL,
+  vigente_hasta   date NOT NULL,
+  estado          text NOT NULL,               -- el de la lista: Habilitado / Bloqueado
+  motivo          text,                        -- genérico
+  actualizado     date NOT NULL,
+  PRIMARY KEY (version_id, trabajador_id)
+);
+CREATE TABLE IF NOT EXISTS vehiculos (
+  version_id      bigint NOT NULL REFERENCES personal_versiones (id),
+  patente         text NOT NULL,
+  tipo            text,
+  empresa         text NOT NULL,
+  zonas           jsonb NOT NULL,
+  vigente_hasta   date NOT NULL,
+  estado          text NOT NULL,
+  motivo          text,
+  actualizado     date NOT NULL,
+  PRIMARY KEY (version_id, patente)
+);
+CREATE OR REPLACE VIEW trabajadores AS
+  SELECT h.* FROM habilitaciones h WHERE h.version_id = (SELECT max(id) FROM personal_versiones);
+CREATE TABLE IF NOT EXISTS empresas_autorizadas (
+  empresa         text NOT NULL,
+  datos           jsonb NOT NULL,              -- alcance y autorización de COAR (GGCA-072/26)
+  huella          text PRIMARY KEY,
+  registrada_en   timestamptz NOT NULL DEFAULT clock_timestamp()
+);
+CREATE TABLE IF NOT EXISTS asistencias (
+  id              text PRIMARY KEY,            -- el del registro de la app
+  empresa         text NOT NULL,
+  zona            text NOT NULL,
+  ubicacion       text,
+  momento         timestamptz NOT NULL,
+  trabajadores    jsonb NOT NULL,              -- ids internos
+  registrado_por  text NOT NULL,
+  gps             jsonb,
+  piloto          boolean NOT NULL DEFAULT false,
+  version_id      bigint REFERENCES personal_versiones (id),
+  recibido_en     timestamptz NOT NULL DEFAULT clock_timestamp()
+);
+CREATE TABLE IF NOT EXISTS personal_avisos (
+  clave           text PRIMARY KEY,
+  resultado       text,
+  detalle         jsonb,
+  enviado_en      timestamptz NOT NULL DEFAULT clock_timestamp()
+);
+-- Prevención e incidentes (E4): eventos, charlas y verificaciones de la app; medidas, investigación y cierre de la
+-- Intranet; avisos. Todo de solo agregar.
+CREATE TABLE IF NOT EXISTS eventos_sso (
+  id              text PRIMARY KEY,
+  tipo            text NOT NULL,
+  datos           jsonb NOT NULL,
+  folio           text REFERENCES comunicaciones (folio),   -- el aviso a COAR preparado en el libro
+  registrado_por  text NOT NULL,
+  momento         timestamptz NOT NULL,
+  informe_limite  timestamptz NOT NULL,                       -- 48 horas para el informe de investigación (PP09-F01)
+  recibido_en     timestamptz NOT NULL DEFAULT clock_timestamp(),
+  huella          text NOT NULL
+);
+CREATE TABLE IF NOT EXISTS sso_acciones (
+  id              bigserial PRIMARY KEY,
+  evento_id       text NOT NULL REFERENCES eventos_sso (id),
+  clase           text NOT NULL CHECK (clase IN ('medida', 'verificacion', 'investigacion', 'cierre')),
+  detalle         jsonb NOT NULL,
+  por             text NOT NULL,
+  solicitud_id    text UNIQUE,
+  registrado_en   timestamptz NOT NULL DEFAULT clock_timestamp()
+);
+CREATE OR REPLACE VIEW medidas AS
+  SELECT m.evento_id, m.detalle->>'medida' AS medida, m.detalle->>'descripcion' AS descripcion, m.detalle->>'responsable' AS responsable,
+         (m.detalle->>'plazo')::date AS plazo, v.registrado_en AS verificada_en
+  FROM sso_acciones m LEFT JOIN sso_acciones v ON v.clase = 'verificacion' AND v.detalle->>'medida' = m.detalle->>'medida'
+  WHERE m.clase = 'medida';
+CREATE TABLE IF NOT EXISTS charlas (
+  id              text PRIMARY KEY,
+  datos           jsonb NOT NULL,
+  empresa         text NOT NULL,
+  zona            text NOT NULL,
+  momento         timestamptz NOT NULL,
+  asistentes      jsonb NOT NULL,              -- ids internos de la lista de habilitados, cada uno con su firma
+  registrado_por  text NOT NULL,
+  recibido_en     timestamptz NOT NULL DEFAULT clock_timestamp(),
+  huella          text NOT NULL
+);
+CREATE TABLE IF NOT EXISTS permisos (
+  id              text PRIMARY KEY,
+  tipo            text NOT NULL,               -- EPP o el permiso de trabajo crítico
+  datos           jsonb NOT NULL,
+  zona            text NOT NULL,
+  momento         timestamptz NOT NULL,
+  cumple          boolean NOT NULL,
+  registrado_por  text NOT NULL,
+  recibido_en     timestamptz NOT NULL DEFAULT clock_timestamp(),
+  huella          text NOT NULL
+);
+CREATE TABLE IF NOT EXISTS sso_avisos (
+  clave           text PRIMARY KEY,
+  resultado       text,
+  enviado_en      timestamptz NOT NULL DEFAULT clock_timestamp()
+);
 CREATE OR REPLACE FUNCTION com_solo_agregar() RETURNS trigger LANGUAGE plpgsql AS $$
 BEGIN
   RAISE EXCEPTION 'El libro de comunicaciones es de solo agregar: % en % no está permitido.', TG_OP, TG_TABLE_NAME;
@@ -315,6 +432,22 @@ DROP TRIGGER IF EXISTS hechos_sin_truncar ON hechos;
 CREATE TRIGGER hechos_sin_truncar BEFORE TRUNCATE ON hechos FOR EACH STATEMENT EXECUTE FUNCTION com_solo_agregar();
 DROP TRIGGER IF EXISTS com_importaciones_solo_agregar ON com_importaciones;
 CREATE TRIGGER com_importaciones_solo_agregar BEFORE UPDATE OR DELETE ON com_importaciones FOR EACH ROW EXECUTE FUNCTION com_solo_agregar();
+DROP TRIGGER IF EXISTS habilitaciones_solo_agregar ON habilitaciones;
+CREATE TRIGGER habilitaciones_solo_agregar BEFORE UPDATE OR DELETE ON habilitaciones FOR EACH ROW EXECUTE FUNCTION com_solo_agregar();
+DROP TRIGGER IF EXISTS vehiculos_solo_agregar ON vehiculos;
+CREATE TRIGGER vehiculos_solo_agregar BEFORE UPDATE OR DELETE ON vehiculos FOR EACH ROW EXECUTE FUNCTION com_solo_agregar();
+DROP TRIGGER IF EXISTS asistencias_solo_agregar ON asistencias;
+CREATE TRIGGER asistencias_solo_agregar BEFORE UPDATE OR DELETE ON asistencias FOR EACH ROW EXECUTE FUNCTION com_solo_agregar();
+DROP TRIGGER IF EXISTS personal_versiones_solo_agregar ON personal_versiones;
+CREATE TRIGGER personal_versiones_solo_agregar BEFORE UPDATE OR DELETE ON personal_versiones FOR EACH ROW EXECUTE FUNCTION com_solo_agregar();
+DROP TRIGGER IF EXISTS eventos_sso_solo_agregar ON eventos_sso;
+CREATE TRIGGER eventos_sso_solo_agregar BEFORE UPDATE OR DELETE ON eventos_sso FOR EACH ROW EXECUTE FUNCTION com_solo_agregar();
+DROP TRIGGER IF EXISTS sso_acciones_solo_agregar ON sso_acciones;
+CREATE TRIGGER sso_acciones_solo_agregar BEFORE UPDATE OR DELETE ON sso_acciones FOR EACH ROW EXECUTE FUNCTION com_solo_agregar();
+DROP TRIGGER IF EXISTS charlas_solo_agregar ON charlas;
+CREATE TRIGGER charlas_solo_agregar BEFORE UPDATE OR DELETE ON charlas FOR EACH ROW EXECUTE FUNCTION com_solo_agregar();
+DROP TRIGGER IF EXISTS permisos_solo_agregar ON permisos;
+CREATE TRIGGER permisos_solo_agregar BEFORE UPDATE OR DELETE ON permisos FOR EACH ROW EXECUTE FUNCTION com_solo_agregar();
 DROP TRIGGER IF EXISTS comunicaciones_sin_truncar ON comunicaciones;
 CREATE TRIGGER comunicaciones_sin_truncar BEFORE TRUNCATE ON comunicaciones FOR EACH STATEMENT EXECUTE FUNCTION com_solo_agregar();
 DROP TRIGGER IF EXISTS com_eventos_sin_truncar ON com_eventos;

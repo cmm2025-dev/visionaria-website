@@ -22,6 +22,9 @@ assert.throws(() => cuerpoSolicitud({ accion: 'registrar', datos: { sentido: 'sa
 assert.throws(() => cuerpoSolicitud({ accion: 'registrar', datos: { sentido: 'entrante', tipo: 'CL', tema: 'a', origen_mop: { tipo: 'Oficio', numero: '1', fecha_acto: '2027-01-04', medio: 'En mano' } } }), /comunicación de COAR/);
 assert.deepEqual(cuerpoSolicitud({ accion: 'expediente', criterio: { tema: 'Multa', desde: '2027-01-01' } }), { accion: 'expediente', criterio: { tema: 'Multa', desde: '2027-01-01' } });
 assert.throws(() => cuerpoSolicitud({ accion: 'expediente', criterio: { tema: 'Multa', folio: 'CAR-CL-0001' } }), /un folio o por un tema/);
+assert.deepEqual(cuerpoSolicitud({ accion: 'sso_medida', evento: 'sso-1', descripcion: 'A', responsable: 'B', plazo: '2027-04-10' }), { accion: 'sso_medida', evento: 'sso-1', descripcion: 'A', responsable: 'B', plazo: '2027-04-10' });
+assert.throws(() => cuerpoSolicitud({ accion: 'sso_medida', evento: 'sso-1', descripcion: 'A', responsable: 'B', plazo: 'mañana' }), /plazo/);
+assert.throws(() => cuerpoSolicitud({ accion: 'sso_verificar', medida: 'M-1' }), /verificó/);
 
 // E2.7: the panel gets dates and kinds, never the subject or the content.
 const base: Omit<LibroFolio, 'folio'> = { sentido: 'interno', tipo: 'INT', tema: 'Clima', asunto: 'ASUNTO SECRETO', remitente: 'x@y.cl', destinatarios: [], clausula: null, decision_mayor: false,

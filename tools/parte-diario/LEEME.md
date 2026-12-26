@@ -227,3 +227,33 @@ anterior. Cada folio y cada evento llevan la hora del servidor y una huella SHA-
 
 Las pruebas del libro corren contra un PostgreSQL de prueba: `PARTE_DB_PRUEBA=postgresql://…/postgres python3 -m
 unittest discover -s tests` (sin esa variable se saltan).
+
+## Personal habilitado (Costa Arauco)
+
+Con el bloque `personal` de `proyecto.json` (carpeta, prefijo, carpeta del F-30-1, cola de asistencia, zonas y empresas
+autorizadas con su alcance) y el rol `destinatarios.personal`:
+
+- Lee la lista que publica Prevención (`CAR-12-…_Personal_habilitado_<AAAA-MM-DD>.xlsx`, hojas «Habilitados» y
+  «Vehículos»), la valida (el id nunca es un RUT) y guarda cada versión sin borrar nada.
+- Publica en `Nucleo/Estado/habilitados.json` lo único que llega a la app: nombre, empresa, cargo, zonas, tareas,
+  vigencia y estado («Por vencer» con 30 días o menos; «Bloqueado» por la lista, por vencimiento o por empresa no
+  autorizada, con un motivo genérico).
+- Avisa vencimientos (30, 15 y 7 días), bloqueos y la lista sin publicar por más de 7 días.
+- Registra la asistencia que deja la app: solo habilitados de la empresa y la zona del registro.
+- Entre el primer y el tercer día hábil del mes, cruza la asistencia del mes anterior con el F-30-1 de cada empresa
+  (`<empresa>_F30-1_<AAAA-MM>.xlsx` con columnas empresa e id, sin RUT) y avisa las diferencias.
+
+## Prevención e incidentes (Costa Arauco)
+
+Con el bloque `sso` de `proyecto.json` (cola, carpeta, tipos de evento con su plazo del contrato, listas de EPP y
+permisos) y el rol `destinatarios.sso`:
+
+- Lee la cola `Nucleo/Colas/SSO/` que deja la app: incidentes, charlas diarias con firma y verificaciones de EPP o
+  permisos. Rechaza la charla con alguien no habilitado o de otra empresa, y la verificación con un «no cumple» sin
+  observación.
+- Un incidente abre un folio CL en Borrador (tema «Incidente», plazo ACCIDENTE o CONDICION_PELIGROSA), fija el informe a
+  48 horas y avisa al instante por correo interno. El aviso a COAR lo envía la persona; el sistema nunca.
+- Medidas, verificación, investigación y cierre llegan como solicitudes firmadas desde la página «Prevención» de la
+  Intranet. Un evento no se cierra sin investigación ni con medidas sin verificar.
+- Avisa una vez las medidas y los informes vencidos, y los «no cumple».
+- No guarda datos de salud, RUT ni rostros de usuarios de la vía.

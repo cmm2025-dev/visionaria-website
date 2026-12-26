@@ -12,6 +12,7 @@ import type { AccesoEvidencias } from '@/lib/evidenciasAuth';
 import { getPanelSnapshot } from '@/lib/panelStore';
 import { guardarLatido, leerLatido } from '@/lib/latidos';
 import { estadoEvidencias } from '@/lib/estadoNucleo';
+import { empresaCarpeta, listaHabilitados, listaPara } from '@/lib/personalHabilitado';
 
 /**
  * The Evidencias app's server side, shared by every project. DPR's routes at /api/evidencias/* and each project's at
@@ -34,6 +35,8 @@ const CODIGO: Record<string, string> = {
   'fibra.mjs': JS,
   'fibra-reglas.mjs': JS,
   'hechos.mjs': JS,
+  'personal.mjs': JS,
+  'sso.mjs': JS,
   'styles.css': 'text/css; charset=utf-8',
   'icon.svg': 'image/svg+xml',
 };
@@ -114,6 +117,8 @@ async function proyectoModulo(project: ConEvidencias): Promise<string> {
     raizPorDefecto: e.raizPorDefecto,
     etiquetaZona: e.etiquetaZona,
     hechos: e.hechos ? { tipos: e.hechos.tipos } : null,
+    personal: !!e.personal,
+    sso: e.sso ? { tipos: e.sso.tipos, verificaciones: e.sso.verificaciones } : null,
     capturaPorEtapas: c.capturaPorEtapas,
     // Paths are stored relative to the root's label, never as Dropbox names them (see EvidenciasConfig.env.raizId).
     raizPorId: !!e.env.raizId,
@@ -232,6 +237,8 @@ export async function configApp(req: NextRequest, slug: string) {
   const zonas = externo ? project.comunas.filter(z => persona!.comunas.includes(z)) : completo ? project.comunas : [];
   // A root by id that turns out to be inside a forbidden folder: no root, so the app sends nothing.
   const raiz = (completo || externo) && (await raizSegura(project)) ? evidenciasRoot(project) : null;
+  // The «Incidente» button also reaches a fiber-quality account, which gets no other folder.
+  const raizSso = raiz ?? (project.evidencias.sso && (await raizSegura(project)) ? evidenciasRoot(project) : null);
   return NextResponse.json({
     email,
     proyecto: project.slug,
@@ -251,6 +258,16 @@ export async function configApp(req: NextRequest, slug: string) {
     alias: completo && !project.evidencias.soloEnlaces ? evidenciasAlias(project) : [],
     verPorUbicar: todo,
     // Hechos e instrucciones: field staff and management of the project, never an external account (ES-003 §4).
+    // The «Incidente» button and the daily talk: every account of the app (ES-003 §4).
+    ...(raizSso && project.evidencias.sso ? {
+      ssoQueue: `${raizSso}/${project.evidencias.sso.cola.replace(/^\/+|\/+$/g, '')}`,
+      ssoFolder: `${raizSso}/${project.evidencias.sso.carpeta.replace(/^\/+|\/+$/g, '')}`,
+    } : {}),
+    // Attendance in the field: field staff, management and external supervisors (only their company and zones).
+    ...(raiz && project.evidencias.personal && (completo || externo) ? {
+      asistenciaQueue: `${raiz}/${project.evidencias.personal.colaAsistencia.replace(/^\/+|\/+$/g, '')}`,
+      empresa: externo ? persona?.empresa ?? null : null,
+    } : {}),
     ...(raiz && puedeHechos(project, acceso) ? {
       hechosQueue: `${raiz}/${project.evidencias.hechos!.cola.replace(/^\/+|\/+$/g, '')}`,
       hechosFolder: `${raiz}/${project.evidencias.hechos!.carpeta.replace(/^\/+|\/+$/g, '')}`,
@@ -352,6 +369,37 @@ async function motivoRutaSubida(project: ConEvidencias, acceso: AccesoEvidencias
   // The same catalogue and stages the app is offered (published in the Núcleo, or the bundled copy).
   const { catalogo, capturaPorEtapas: etapas } = await datosCaptura(project);
   const minus = ruta.toLowerCase();
+  const sso = project.evidencias.sso;
+  if (raiz && sso) {
+    // Prevention: <carpeta>/[_PILOTO/]<AAAA-MM>/<id>/<archivo> and <cola>/[_PILOTO/]<id>.json, for every account of the app.
+    for (const [base, archivo] of [[sso.carpeta, true], [sso.cola, false]] as const) {
+      const prefijo = `${raiz}/${base.replace(/^\/+|\/+$/g, '')}/`;
+      if (!minus.startsWith(prefijo.toLowerCase())) continue;
+      const partes = ruta.slice(prefijo.length).split('/');
+      if ((partes[0] === PILOTO_COLA) !== piloto) return piloto ? 'En modo piloto, prevención va a _PILOTO.' : 'La carpeta piloto no está activa.';
+      if (piloto) partes.shift();
+      if (archivo) {
+        return partes.length === 3 && /^\d{4}-\d{2}$/.test(partes[0]) && ID_HECHO.test(partes[1]) && ARCHIVO_HECHO.test(partes[2])
+          ? null : 'La ruta del archivo de prevención no es válida.';
+      }
+      return partes.length === 1 && ARCHIVO_REGISTRO.test(partes[0]) ? null : 'El nombre del registro no es válido.';
+    }
+  }
+  const personal = project.evidencias.personal;
+  if (raiz && personal) {
+    // Attendance: <cola>/[_PILOTO/]<zona>/<empresa>/<registro>.json; an external account only for its own company.
+    const prefijo = `${raiz}/${personal.colaAsistencia.replace(/^\/+|\/+$/g, '')}/`;
+    if (minus.startsWith(prefijo.toLowerCase())) {
+      const partes = ruta.slice(prefijo.length).split('/');
+      if ((partes[0] === PILOTO_COLA) !== piloto) return piloto ? 'En modo piloto, la asistencia va a _PILOTO.' : 'La carpeta piloto no está activa.';
+      if (piloto) partes.shift();
+      if (partes.length !== 3 || !ARCHIVO_REGISTRO.test(partes[2])) return 'La ruta de la asistencia no es válida.';
+      if (!zonas.includes(partes[0])) return 'Solo puedes registrar asistencia en tus zonas.';
+      if (acceso.externo && partes[1] !== empresaCarpeta(acceso.persona?.empresa ?? '')) return 'Solo puedes registrar la asistencia de tu empresa.';
+      if (!/^[A-Za-z0-9-]{1,60}$/.test(partes[1])) return 'La empresa no es válida.';
+      return null;
+    }
+  }
   const hechos = project.evidencias.hechos;
   if (raiz && hechos) {
     // Hechos e instrucciones: <carpeta>/[_PILOTO/]<AAAA-MM>/<id>/<archivo> and <cola>/[_PILOTO/]<id>.json.
@@ -411,13 +459,16 @@ export async function subidaApp(req: NextRequest, slug: string) {
   const acceso = await accesoEvidencias(req, project);
   if (!acceso) return sinAcceso();
   // Links are for external accounts and, in a project where no phone holds a credential, for staff too.
-  if (!acceso.externo && !(acceso.completo && project.evidencias.soloEnlaces)) return NextResponse.json({ error: 'forbidden' }, { status: 403 });
-  if (req.headers.get('sec-fetch-site') && req.headers.get('sec-fetch-site') !== 'same-origin') {
-    return NextResponse.json({ error: 'forbidden' }, { status: 403 });
-  }
   const body = (await req.json().catch(() => null)) as { ruta?: unknown; hash?: unknown } | null;
   const ruta = typeof body?.ruta === 'string' ? body.ruta : '';
   const hash = typeof body?.hash === 'string' ? body.hash : '';
+  // The «Incidente» button is for every account of the app (a fiber-quality account included): prevention paths only.
+  const raizSso = evidenciasRoot(project), sso = project.evidencias.sso;
+  const rutaSso = !!(raizSso && sso) && [sso!.cola, sso!.carpeta].some(b => ruta.toLowerCase().startsWith(`${raizSso}/${b.replace(/^\/+|\/+$/g, '')}/`.toLowerCase()));
+  if (!acceso.externo && !(acceso.completo && project.evidencias.soloEnlaces) && !rutaSso) return NextResponse.json({ error: 'forbidden' }, { status: 403 });
+  if (req.headers.get('sec-fetch-site') && req.headers.get('sec-fetch-site') !== 'same-origin') {
+    return NextResponse.json({ error: 'forbidden' }, { status: 403 });
+  }
   if (!/^[0-9a-f]{64}$/.test(hash)) return NextResponse.json({ error: 'Falta la huella del archivo.' }, { status: 400 });
   const motivo = (await raizSegura(project)) ? await motivoRutaSubida(project, acceso, ruta) : 'La raíz del proyecto está en una carpeta prohibida.';
   if (motivo) {
@@ -429,4 +480,19 @@ export async function subidaApp(req: NextRequest, slug: string) {
   } catch (error) {
     return NextResponse.json({ error: error instanceof Error ? error.message : 'dropbox_unavailable' }, { status: 503 });
   }
+}
+
+/**
+ * The list of enabled personnel and vehicles (Costa Arauco, ES-002 §4), as the office service publishes it: staff see
+ * everything with the generic reason; an external supervisor only its company and zones, without the reason.
+ */
+export async function personalApp(req: NextRequest, slug: string) {
+  const project = proyectoEvidencias(req, slug);
+  if (!project) return noExiste();
+  if (!project.evidencias.personal) return noExiste();
+  const acceso = await accesoEvidencias(req, project);
+  if (!acceso || !(acceso.completo || acceso.externo)) return sinAcceso();
+  const lista = await listaHabilitados(project);
+  if (!lista) return NextResponse.json({ lista: null }, { headers: { 'Cache-Control': 'private, no-store' } });
+  return NextResponse.json({ lista: listaPara(lista, acceso, zonasDeSubida(project, acceso)) }, { headers: { 'Cache-Control': 'private, no-store' } });
 }

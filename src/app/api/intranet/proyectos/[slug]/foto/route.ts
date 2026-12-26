@@ -9,7 +9,7 @@ export const runtime = 'nodejs';
 /**
  * Opens a photo of the panel in Dropbox. For a project whose root goes by id, the stored path does not carry the
  * folder's name: the server asks Dropbox where the file is now and sends the browser there, so the link works after
- * moving or renaming the folder. Management only, as the panel.
+ * moving or renaming the folder. Management and people administrators, never an external account.
  */
 export async function GET(req: NextRequest, { params }: { params: Promise<{ slug: string }> }) {
   const { slug } = await params;
@@ -18,7 +18,8 @@ export async function GET(req: NextRequest, { params }: { params: Promise<{ slug
   if (!session) return NextResponse.json({ error: 'unauthenticated' }, { status: 401 });
   const project = getProject(slug);
   if (!project?.evidencias) return NextResponse.json({ error: 'not_found' }, { status: 404 });
-  if (!hasProjectRole(session.email, project.slug, 'gestion') || (await esCuentaExterna(session.email))) {
+  // Management, and the project's people administrators for the incident photos of «Prevención»; never an external account.
+  if (!(hasProjectRole(session.email, project.slug, 'gestion') || hasProjectRole(session.email, project.slug, 'personas')) || (await esCuentaExterna(session.email))) {
     return NextResponse.json({ error: 'forbidden' }, { status: 403 });
   }
   const ruta = req.nextUrl.searchParams.get('ruta') ?? '';

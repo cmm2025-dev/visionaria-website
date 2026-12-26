@@ -24,7 +24,7 @@ export function firmaSolicitud(solicitud: Record<string, unknown>, clave: string
   return createHmac('sha256', clave).update(`libro:${canonico(cuerpo)}`, 'utf8').digest('hex');
 }
 
-export type Accion = 'registrar' | 'estado' | 'nota' | 'expediente';
+export type Accion = 'registrar' | 'estado' | 'nota' | 'expediente' | 'sso_medida' | 'sso_verificar' | 'sso_investigacion' | 'sso_cerrar';
 
 const SENTIDOS = ['entrante', 'saliente', 'interno'];
 const TIPOS = ['INT', 'CL', 'EXT'];
@@ -134,6 +134,20 @@ export function cuerpoSolicitud(entrada: Record<string, unknown>): Record<string
       if (v) criterio[k] = v;
     }
     return { accion, criterio };
+  }
+  if (accion === 'sso_medida') {
+    const plazo = texto(entrada.plazo, 'plazo', 10, true)!;
+    if (!FECHA.test(plazo)) throw new Error('El plazo de la medida no es válido.');
+    return { accion, evento: texto(entrada.evento, 'evento', 64, true), descripcion: texto(entrada.descripcion, 'medida', 500, true), responsable: texto(entrada.responsable, 'responsable', 200, true), plazo };
+  }
+  if (accion === 'sso_verificar') return { accion, medida: texto(entrada.medida, 'medida', 20, true), evidencia: texto(entrada.evidencia, 'cómo se verificó', 500, true) };
+  if (accion === 'sso_investigacion') {
+    const informe = texto(entrada.informe, 'informe PP09-F01', 200);
+    return { accion, evento: texto(entrada.evento, 'evento', 64, true), hechos: texto(entrada.hechos, 'hechos', 3000, true), causas: texto(entrada.causas, 'causas', 3000, true), ...(informe ? { informe } : {}) };
+  }
+  if (accion === 'sso_cerrar') {
+    const difusion = texto(entrada.difusion, 'difusión', 300);
+    return { accion, evento: texto(entrada.evento, 'evento', 64, true), ...(difusion ? { difusion } : {}) };
   }
   if (accion === 'nota') {
     return { accion, folio: texto(entrada.folio, 'folio', 60, true), texto: texto(entrada.texto, 'nota', 2000, true) };

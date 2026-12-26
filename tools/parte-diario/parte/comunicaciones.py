@@ -628,7 +628,7 @@ def validar_solicitud(s, clave=None):
         return 'El servicio no tiene la clave para verificar solicitudes (PARTE_PANEL_TOKEN).'
     if not isinstance(s.get('firma'), str) or not hmac.compare_digest(s['firma'], firma(s, k)):
         return 'La firma de la solicitud no es válida.'
-    if s.get('accion') not in ('registrar', 'estado', 'nota', 'expediente'):
+    if s.get('accion') not in ('registrar', 'estado', 'nota', 'expediente', 'sso_medida', 'sso_verificar', 'sso_investigacion', 'sso_cerrar'):
         return 'Acción desconocida.'
     if not isinstance(s.get('id'), str) or not re.fullmatch(r'[A-Za-z0-9-]{8,64}', s['id']):
         return 'Falta el identificador de la solicitud.'
@@ -639,6 +639,9 @@ def validar_solicitud(s, clave=None):
 
 def aplicar(conn, s, cfg=None, dbx=None):
     """Aplica una solicitud ya validada. Devuelve el resultado para la Intranet."""
+    if s['accion'].startswith('sso_'):
+        from . import sso
+        return sso.aplicar(conn, s)
     if s['accion'] == 'expediente':
         from . import expediente
         criterio = s.get('criterio') if isinstance(s.get('criterio'), dict) else {}
@@ -705,7 +708,7 @@ def ingestar(dbx, conn, cfg=None):
                         ON CONFLICT (id) DO NOTHING''',
                      (sid, (s or {}).get('accion') if isinstance(s, dict) else None, str((s or {}).get('por') or '')[:200] if isinstance(s, dict) else None,
                       resultado.get('folio'), resultado['estado'], resultado.get('motivo'),
-                      Jsonb({k: resultado[k] for k in ('carpeta', 'folios', 'documentos') if k in resultado})))
+                      Jsonb({k: resultado[k] for k in ('carpeta', 'folios', 'documentos', 'evento', 'medida') if k in resultado})))
         conn.commit()
         dbx.subir('%s/%s/%s.resultado.json' % (cfg['cola'], destino, nombre[:-5]),
                   json.dumps(resultado, ensure_ascii=False, indent=1).encode('utf-8'), 'overwrite', sobrescribir=True)
