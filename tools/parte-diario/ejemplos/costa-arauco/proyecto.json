@@ -170,8 +170,7 @@
   },
   "personal": {
     "carpeta": "/CAR/Entrada/Personal habilitado",
-    "prefijo": "CAR-12-",
-    "contiene": "_Personal_habilitado_",
+    "prefijo": "CAR-12-RG-001_Extracto_habilitados_",
     "f30": "/CAR/Entrada/Personal habilitado/F30-1",
     "cola_asistencia": "/CAR/Nucleo/Colas/Asistencia",
     "zonas": [

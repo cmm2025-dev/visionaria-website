@@ -14,7 +14,7 @@ from parte import personal  # noqa: E402
 
 D = datetime.date
 EMPRESAS = {'Visionaria': {'empresa': 'Visionaria'}, 'Dictek': {'empresa': 'Dictek'}}
-CFG = {'carpeta': '/CAR/Entrada/Personal habilitado', 'prefijo': 'CAR-12-', 'contiene': '_Personal_habilitado_', 'f30': '/CAR/Entrada/Personal habilitado/F30-1',
+CFG = {'carpeta': '/CAR/Entrada/Personal habilitado', 'prefijo': 'CAR-12-RG-001_Extracto_habilitados_', 'contiene': None, 'f30': '/CAR/Entrada/Personal habilitado/F30-1',
        'cola': '/CAR/Nucleo/Colas/Asistencia', 'estado': '/CAR/Nucleo/Estado', 'empresas': EMPRESAS, 'zonas': ['R160', 'LPR', 'CPD']}
 H = personal.COLS_H
 V = personal.COLS_V
@@ -29,7 +29,9 @@ def fila(**c):
 
 def lista(filas=None, vehiculos=None):
     return xlsx({'Habilitados': [H] + (filas if filas is not None else [fila()]),
-                 'Vehículos': [V] + (vehiculos or [['ABCD12', 'Camión pluma', 'Dictek', 'R160', D(2027, 5, 1), 'Habilitado', None, D(2027, 3, 1)]])})
+                 'Vehículos': [V] + (vehiculos or [['ABCD12', 'Camión pluma', 'Dictek', 'R160', D(2027, 5, 1), 'Habilitado', None, D(2027, 3, 1)]]),
+                 # Hoja informativa del extracto (traspaso v7, §3.2): el servicio no la lee.
+                 'Origen': [['Extracto de', 'CAR-12-RG-001'], ['Hoja', 'Habilitación'], ['RUT', 'no incluido']]})
 
 
 class Lectura(unittest.TestCase):
@@ -83,9 +85,16 @@ class Dbx:
         self.archivos.pop(origen, None)
 
 
+class Nombre(unittest.TestCase):
+    def test_nombre_resuelto_en_el_traspaso_v7(self):
+        cfg = personal.config()
+        self.assertEqual(cfg['prefijo'], 'CAR-12-RG-001_Extracto_habilitados_')
+        self.assertIsNone(cfg['contiene'])
+
+
 class Servicio(base.Base):
     def test_publicar_guardar_versiones_y_avisar(self):
-        ruta = CFG['carpeta'] + '/CAR-12-XX-001_Personal_habilitado_2027-03-01.xlsx'
+        ruta = CFG['carpeta'] + '/CAR-12-RG-001_Extracto_habilitados_2027-03-01.xlsx'
         dbx = Dbx({ruta: lista([fila(), fila(id='T-003', vigente_hasta=D(2027, 3, 25)), fila(id='T-004', estado='Bloqueado', motivo_bloqueo='Documentación pendiente')])})
         antes = self.conn.execute('SELECT count(*) AS n FROM personal_versiones').fetchone()['n']
         p = personal.publicar(dbx, self.conn, CFG, hoy=D(2027, 3, 1))
@@ -108,7 +117,7 @@ class Servicio(base.Base):
         self.assertEqual(r['por_empresa'], [{'empresa': 'Dictek', 'Habilitado': 1, 'Por vencer': 1, 'Bloqueado': 1}])
 
     def test_asistencia_solo_habilitados_de_su_empresa_y_zona_y_cruce_f30(self):
-        ruta = CFG['carpeta'] + '/CAR-12-XX-001_Personal_habilitado_2027-04-01.xlsx'
+        ruta = CFG['carpeta'] + '/CAR-12-RG-001_Extracto_habilitados_2027-04-01.xlsx'
         dbx = Dbx({ruta: lista([fila(id='A-1'), fila(id='A-2'), fila(id='A-3', estado='Bloqueado', motivo_bloqueo='Requisito vencido'),
                                  fila(id='V-1', empresa='Visionaria')])})
         personal.publicar(dbx, self.conn, CFG, hoy=D(2027, 4, 1))
