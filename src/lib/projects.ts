@@ -183,7 +183,7 @@ export interface PanelConfig {
 
 /**
  * Costa Arauco's stages and guided shots per kind of location, from the copy bundled with the app of what the team
- * publishes in Entrada («Hecho» of CAR-04-LS-001). At run time the server uses what the office service publishes in
+ * publishes in Entrada («Hecho» of CAR-04-PL-004). At run time the server uses what the office service publishes in
  * Nucleo/Estado (src/lib/estadoNucleo.ts); this copy is the fallback and what the panel lists before the first read.
  */
 const ESTADO_CAR = capturaDesdeEstado(estadoCar.puntos, estadoCar as ListasEstado);
@@ -321,7 +321,7 @@ export const PROJECTS: Project[] = [
     ],
     evidencias: {
       datos: 'proyectos/costa-arauco',
-      // From the lists the team publishes in Entrada (CAR-04-LS-001); bundled copy, the published one prevails.
+      // From the lists the team publishes in Entrada (CAR-04-PL-004); bundled copy, the published one prevails.
       actividades: ESTADO_CAR.actividades,
       ejecutores: ESTADO_CAR.ejecutores,
       ejecutoresConNombre: ESTADO_CAR.ejecutoresConNombre,
