@@ -233,8 +233,8 @@ unittest discover -s tests` (sin esa variable se saltan).
 Con el bloque `personal` de `proyecto.json` (carpeta, prefijo, carpeta del F-30-1, cola de asistencia, zonas y empresas
 autorizadas con su alcance) y el rol `destinatarios.personal`:
 
-- Lee la lista que publica Prevención (`CAR-12-…_Personal_habilitado_<AAAA-MM-DD>.xlsx`, hojas «Habilitados» y
-  «Vehículos»), la valida (el id nunca es un RUT) y guarda cada versión sin borrar nada.
+- Lee la lista que publica Prevención (`CAR-12-RG-001_Extracto_habilitados_<AAAA-MM-DD>.xlsx`, extracto sin RUT del
+  registro de personal; hojas «Habilitados» y «Vehículos», y «Origen», que no se lee), la valida (el id nunca es un RUT) y guarda cada versión sin borrar nada.
 - Publica en `Nucleo/Estado/habilitados.json` lo único que llega a la app: nombre, empresa, cargo, zonas, tareas,
   vigencia y estado («Por vencer» con 30 días o menos; «Bloqueado» por la lista, por vencimiento o por empresa no
   autorizada, con un motivo genérico).

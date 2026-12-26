@@ -235,7 +235,7 @@ class Publicar(unittest.TestCase):
     """Con un Dropbox simulado: toma el único vigente, ignora «Reemplazadas», no escribe en Entrada y publica en el Núcleo."""
     CFG = {'estado': '/CAR/Nucleo/Estado', 'frentes': FRENTES,
            'registro': {'carpeta': '/CAR/Entrada/Registro maestro', 'prefijo': 'CAR-01-RG-001_Extracto_app_'},
-           'listas': {'carpeta': '/CAR/Entrada/Listas del parte diario', 'prefijo': 'CAR-04-LS-001_Listas_parte_diario_'}}
+           'listas': {'carpeta': '/CAR/Entrada/Listas del parte diario', 'prefijo': 'CAR-04-PL-004_Listas_parte_diario_'}}
 
     def setUp(self):
         entrada._leidos.clear()
@@ -264,7 +264,7 @@ class Publicar(unittest.TestCase):
 
     def test_publica_y_no_repite(self):
         archivos = {('/CAR/Entrada/Registro maestro', 'CAR-01-RG-001_Extracto_app_2026-12-25.xlsx'): extracto_xlsx(),
-                    ('/CAR/Entrada/Listas del parte diario', 'CAR-04-LS-001_Listas_parte_diario_2026-12-25.xlsx'): listas_xlsx()}
+                    ('/CAR/Entrada/Listas del parte diario', 'CAR-04-PL-004_Listas_parte_diario_2026-12-25.xlsx'): listas_xlsx()}
         dbx, subidos = self.dbx(archivos)
         r = entrada.publicar(dbx, cfg=self.CFG)
         self.assertEqual((sorted(r['publicado']), r['avisos']), (['catalogo.json', 'feriados.json', 'listas.json'], []))
@@ -281,7 +281,7 @@ class Publicar(unittest.TestCase):
         self.assertIn('Reemplazadas', r['avisos'][0])
 
     def test_sin_extracto_las_listas_se_validan_contra_el_ultimo_catalogo(self):
-        listas = {('/CAR/Entrada/Listas del parte diario', 'CAR-04-LS-001_Listas_parte_diario_2026-12-25.xlsx'): listas_xlsx()}
+        listas = {('/CAR/Entrada/Listas del parte diario', 'CAR-04-PL-004_Listas_parte_diario_2026-12-25.xlsx'): listas_xlsx()}
         dbx, subidos = self.dbx(listas)
         r = entrada.publicar(dbx, cfg=self.CFG)                 # nunca hubo catálogo: no se publican
         self.assertEqual(r['publicado'], [])

@@ -21,7 +21,7 @@ export interface PuntoEstado {
   observaciones: string | null;
 }
 
-/** One guided shot, as the «Tomas» sheet of the lists has it (published since version 2 of CAR-04-LS-001). */
+/** One guided shot, as the «Tomas» sheet of the lists has it (published since version 2 of the lists, CAR-04-PL-004, formerly CAR-04-LS-001). */
 export interface TomaEstado {
   numero: number;
   toma: string;

@@ -49,8 +49,9 @@ class PersonalError(ValueError):
 def config():
     p = correo.proyecto() or {}
     c = p.get('personal') or {}
-    return {'carpeta': str(c.get('carpeta') or '').rstrip('/'), 'prefijo': c.get('prefijo') or 'CAR-12-',
-            'contiene': c.get('contiene') or '_Personal_habilitado_', 'f30': str(c.get('f30') or '').rstrip('/'),
+    return {'carpeta': str(c.get('carpeta') or '').rstrip('/'), 'prefijo': c.get('prefijo') or 'CAR-12-RG-001_Extracto_habilitados_',
+            # Nombre resuelto en el traspaso v7 (§3.2): extracto sin RUT del registro de personal CAR-12-RG-001.
+            'contiene': c.get('contiene') or None, 'f30': str(c.get('f30') or '').rstrip('/'),
             'cola': str(c.get('cola_asistencia') or '').rstrip('/'), 'estado': str((p.get('entrada') or {}).get('estado') or '').rstrip('/'),
             # Empresas autorizadas por COAR (cl. 27.1; GGCA-072/26), con su alcance. Una empresa sin autorización no aparece.
             'empresas': {e['empresa']: e for e in c.get('empresas') or []}, 'zonas': list(c.get('zonas') or [])}

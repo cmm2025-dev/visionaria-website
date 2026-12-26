@@ -6,7 +6,7 @@ indicado, ignora la subcarpeta «Reemplazadas», valida el contenido y publica u
 uno o trae un error, no se publica nada nuevo (sigue valiendo lo último bueno) y se avisa a los roles internos.
 
 - Extracto del registro maestro (`CAR-01-RG-001_Extracto_app_<AAAA-MM-DD>.xlsx`): hojas «Puntos» y «Feriados».
-- Listas del parte diario (`CAR-04-LS-001_Listas_parte_diario_<AAAA-MM-DD>.xlsx`): hojas «Hecho», «Tomas», «Ejecutó» y
+- Listas del parte diario (`CAR-04-PL-004_Listas_parte_diario_<AAAA-MM-DD>.xlsx`): hojas «Hecho», «Tomas», «Ejecutó» y
   «Archivo». «Tipo de ubicación» usa los valores de «Tipo» de «Puntos»: es la llave de las etapas de cada ubicación.
   «Tomas» (desde la versión 2) trae una fila por toma guiada de cada etapa: N° (orden), Toma, Clase (Foto, Video,
   Documento o Dato), Archivo (de la hoja «Archivo»; vacío en los datos), Obligatoria, Condición (vacía = siempre; «Con
@@ -21,7 +21,7 @@ Configuración en proyecto.json:
     "entrada": {
       "estado": "/CAR/Nucleo/Estado",
       "registro": {"carpeta": "/CAR/Entrada/Registro maestro", "prefijo": "CAR-01-RG-001_Extracto_app_"},
-      "listas": {"carpeta": "/CAR/Entrada/Listas del parte diario", "prefijo": "CAR-04-LS-001_Listas_parte_diario_"},
+      "listas": {"carpeta": "/CAR/Entrada/Listas del parte diario", "prefijo": "CAR-04-PL-004_Listas_parte_diario_"},
       "frentes": {"Ruta 160": "R160", "Peajes LPR": "LPR", "CPD y centros de monitoreo": "CPD"}
     }
 """
