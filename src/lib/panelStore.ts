@@ -140,6 +140,28 @@ export interface PanelSnapshot {
   personal?: PanelPersonal | null;
   /** Prevention and incidents (Costa Arauco, E4): events with their measures, and the month's figures. */
   sso?: PanelSso | null;
+  /** Signage per worksite (Costa Arauco, E5): plans with their versions, ATR, field records and observations. */
+  senalizacion?: PanelSenalizacion | null;
+}
+
+export interface PssAtr { id: string; version: number; numero: string; desde: string; hasta: string; folio: string | null; anulada: string | null }
+export interface PssRegistro {
+  id: string; clase: 'instalacion' | 'inspeccion' | 'incidencia' | 'retiro'; version_plan: number; momento: string; completa: boolean; registrado_por: string;
+  items: { item: string; estado: string; observacion: string | null }[]; observacion: string | null; gps: boolean; archivos: { nombre: string; ruta: string }[];
+}
+export interface PssPlan {
+  plan: string; version: number; ubicacion: string; zona: string;
+  datos: { tipologias: string[]; km: string | null; sentido: string | null; pista: string | null; elementos: string; banderilleros: number;
+    vehiculo_proteccion: boolean; ventana: { desde: string; hasta: string; horario: string }; empresa: string; responsable: string;
+    evaluacion: string | null; procedimiento: string | null; croquis: string | null; motivo?: string };
+  versiones: { version: number; por: string; registrado_en: string; motivo: string | null }[];
+  atr: PssAtr[]; atr_vigente: PssAtr | null; estado: string; instalada: boolean; habilitada: boolean; cerrado: boolean;
+  cierre: { motivo: string; por: string } | null; registros: PssRegistro[];
+  observaciones: { registro: string | null; clase: string; momento: string | null; texto: string }[];
+}
+export interface PanelSenalizacion {
+  hoy: string; zonas: string[]; tipologias: Record<string, string>; planes: PssPlan[]; activos: number; habilitadas: number;
+  con_observaciones: number; atr_por_vencer: string[]; partes_sin_faena: { fecha: string; ubicacion: string }[];
 }
 
 export interface SsoMedida { medida: string; descripcion: string; responsable: string; plazo: string; verificada: boolean; vencida: boolean }

@@ -204,7 +204,7 @@ def main(argv=None):
     hora_respaldo = os.environ.get('PARTE_RESPALDO_HORA') or '03:30'
     ultimo_respaldo = None
     panel = Publicador()
-    from . import comunicaciones, entrada, fibra, levantamiento, personal, sso
+    from . import comunicaciones, entrada, fibra, levantamiento, personal, senalizacion, sso
     reposo = int(os.environ.get('PARTE_REPOSO_MIN') or 10)
     if not levantamiento.configurado():
         log.info('Sin cola de levantamiento configurada: el levantamiento no se procesa.')
@@ -242,6 +242,11 @@ def main(argv=None):
                     except Exception:
                         conn.rollback()
                         log.exception('La pasada de prevención falló; se reintenta en el próximo ciclo.')
+                    try:
+                        senalizacion.pasada(dbx, conn)
+                    except Exception:
+                        conn.rollback()
+                        log.exception('La pasada de señalización falló; se reintenta en el próximo ciclo.')
                     try:
                         comunicaciones.pasada(dbx, conn)
                     except Exception:

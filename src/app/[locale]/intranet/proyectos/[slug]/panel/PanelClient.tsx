@@ -3,7 +3,7 @@
 import { useEffect, useMemo, useState, type FocusEvent, type PointerEvent, type ReactNode } from 'react';
 import Link from 'next/link';
 import { ArrowLeft, AlertTriangle, CheckCircle2, ExternalLink, Table2, BarChart3 } from 'lucide-react';
-import type { PanelPersonal, PanelRegistro, PanelSnapshot, PanelSso } from '@/lib/panelStore';
+import type { PanelPersonal, PanelRegistro, PanelSenalizacion, PanelSnapshot, PanelSso } from '@/lib/panelStore';
 import type { Latido } from '@/lib/latidos';
 import type { ResumenLibroPanel } from '@/lib/libroPanel';
 
@@ -513,6 +513,7 @@ export default function PanelClient({ locale, slug, nombre, comunas, etapas: ETA
 
       {libro && <PlazosPanel libro={libro} href={`${proyecto}/comunicaciones`} card={card} cardStyle={cardStyle} />}
       {snapshot.sso && <SsoPanel s={snapshot.sso} href={`${proyecto}/prevencion`} card={card} cardStyle={cardStyle} />}
+      {snapshot.senalizacion && <SenalizacionPanel s={snapshot.senalizacion} href={`${proyecto}/senalizacion`} card={card} cardStyle={cardStyle} />}
       {snapshot.personal && <PersonalPanel p={snapshot.personal} card={card} cardStyle={cardStyle} />}
 
       {tip && (
@@ -680,6 +681,50 @@ function SsoPanel({ s, href, card, cardStyle }: { s: PanelSso; href: string; car
           </div>
         ))}
       </div>
+    </div>
+  );
+}
+
+// Signage (E5): open worksites with their plan, authorization in force and installation, and those with observations.
+function SenalizacionPanel({ s, href, card, cardStyle }: { s: PanelSenalizacion; href: string; card: string; cardStyle: Record<string, string> }) {
+  const color = (e: string) => e === 'Habilitada' ? GOOD : e === 'ATR vencida' || e === 'Instalación incompleta' ? CRITICAL : '#b7791f';
+  const datos: [string, number, string | undefined][] = [
+    ['Faenas activas', s.activos, undefined],
+    ['Habilitadas hoy', s.habilitadas, s.habilitadas ? GOOD : undefined],
+    ['Con observaciones', s.con_observaciones, s.con_observaciones ? CRITICAL : undefined],
+    ['ATR por vencer', s.atr_por_vencer.length, s.atr_por_vencer.length ? '#b7791f' : undefined],
+    ['Partes sin faena habilitada', s.partes_sin_faena.length, s.partes_sin_faena.length ? CRITICAL : undefined],
+  ];
+  return (
+    <div className={`${card} mt-6`} style={cardStyle}>
+      <div className="flex flex-wrap items-baseline justify-between gap-3 mb-4">
+        <h2 className="text-lg font-bold">Señalización y segregación</h2>
+        <Link href={href} className="text-sm font-semibold" style={{ color: '#F09422' }}>Abrir Señalización</Link>
+      </div>
+      <div className="grid grid-cols-2 sm:grid-cols-5 gap-3">
+        {datos.map(([k, v, c]) => (
+          <div key={k} className="rounded-xl border p-3" style={{ borderColor: 'var(--border)' }}>
+            <p className="text-2xl font-extrabold" style={{ color: c }}>{v}</p>
+            <p className="text-xs text-slate-400">{k}</p>
+          </div>
+        ))}
+      </div>
+      {s.planes.length > 0 && (
+        <table className="w-full text-sm mt-4">
+          <thead><tr className="text-left text-slate-400"><th className="py-1">Plan</th><th>Tipología</th><th>ATR</th><th>Estado</th><th>Observaciones</th></tr></thead>
+          <tbody>
+            {s.planes.map(p => (
+              <tr key={p.plan} className="border-t" style={{ borderColor: 'var(--border)' }}>
+                <td className="py-1 font-semibold">{p.plan} <span className="text-slate-400">v{p.version}</span></td>
+                <td>{p.datos.tipologias.join(', ')}</td>
+                <td>{p.atr_vigente ? `${p.atr_vigente.numero} hasta ${p.atr_vigente.hasta.split('-').reverse().join('-')}` : '—'}</td>
+                <td style={{ color: color(p.estado) }}>{p.estado}</td>
+                <td>{p.observaciones.length || ''}</td>
+              </tr>
+            ))}
+          </tbody>
+        </table>
+      )}
     </div>
   );
 }

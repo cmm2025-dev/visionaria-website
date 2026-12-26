@@ -257,3 +257,17 @@ permisos) y el rol `destinatarios.sso`:
   Intranet. Un evento no se cierra sin investigación ni con medidas sin verificar.
 - Avisa una vez las medidas y los informes vencidos, y los «no cumple».
 - No guarda datos de salud, RUT ni rostros de usuarios de la vía.
+
+## Señalización y segregación (Costa Arauco)
+
+Con el bloque `senalizacion` de `proyecto.json` (cola, frentes que llevan plan, días de aviso y fotos mínimas) y el rol
+`destinatarios.senalizacion`:
+
+- Planes `PSS-<ubicación>-<n>` con versiones, Autorizaciones de Trabajo en Ruta (ATR) por versión, anulaciones y cierres
+  llegan como solicitudes firmadas desde la página «Señalización» de la Intranet. Una versión nueva necesita su ATR.
+- Lee la cola `Nucleo/Colas/Senalizacion/<plan>/` que deja la app: instalación (lista de verificación y fotos con GPS),
+  inspecciones, incidencias y el retiro, que cierra el plan.
+- Publica `Nucleo/Estado/faenas.json`: la app bloquea el parte diario de una ubicación de los frentes con plan sin una
+  faena habilitada (plan abierto, ATR vigente hoy e instalación completa de la versión actual).
+- Avisa la ATR por vencer, la señalización instalada sin ATR, lo que no cumple, las incidencias y el parte diario que
+  llegue de una ubicación sin faena habilitada ese día.

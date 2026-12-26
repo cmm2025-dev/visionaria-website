@@ -148,6 +148,16 @@ export interface EvidenciasConfig {
    */
   sso?: { cola: string; carpeta: string; tipos: string[]; verificaciones: Record<string, string[]> };
   /**
+   * Señalización y segregación (Costa Arauco, ES-002 §6): the «Faena del día» screen (installation with its checklist
+   * and photos with GPS, inspections, incidents and removal) and the lock on the parte diario of a location in the
+   * `zonas` that has no enabled worksite (plan, road-work authorization in force and complete installation). Folders
+   * relative to the root (by id); `estado` is the faenas.json the office service publishes.
+   */
+  senalizacion?: {
+    cola: string; carpeta: string; estado: string; zonas: string[]; tipologias: Record<string, string>;
+    listas: { instalacion: string[]; inspeccion: string[]; retiro: string[] }; fotosMin: { instalacion: number; retiro: number };
+  };
+  /**
    * No phone ever holds a Dropbox credential: every upload, staff included, goes through a one-file link the server
    * issues after checking the role, company and zone (Costa Arauco, CAR-01-ES-003 rule 13). The token route refuses.
    */
@@ -312,6 +322,13 @@ export const PROJECTS: Project[] = [
         roles: ['gestion', 'personas'],
       },
       {
+        id: 'senalizacion',
+        title: 'Señalización',
+        description: 'Planes de señalización por faena con sus versiones, autorizaciones de trabajo en ruta e inspecciones.',
+        href: '/intranet/proyectos/costa-arauco/senalizacion',
+        roles: ['gestion'],
+      },
+      {
         id: 'panel',
         title: 'Panel del proyecto',
         description: 'Avance por etapa y por frente, teléfonos con registros sin enviar y filas por corregir.',
@@ -356,6 +373,28 @@ export const PROJECTS: Project[] = [
           'Espacio confinado': ['Permiso de ingreso', 'Medición de atmósfera', 'Vigía en el exterior', 'Rescate disponible'],
           'Trabajo nocturno': ['Iluminación de la faena', 'Ropa reflectante', 'Balizas y señalización luminosa'],
         },
+      },
+      // The same queue, fronts and minimum photos as «senalizacion» in the service's proyecto.json; the types of the
+      // Plan de Gestión de Tránsito from listas.json of the handoff. The checklists are a proposal (chapter 5 of the
+      // Manual de Señalización de Tránsito) for Prevención to confirm.
+      senalizacion: {
+        cola: 'Nucleo/Colas/Senalizacion',
+        carpeta: 'Nucleo/Senalizacion',
+        estado: 'Nucleo/Estado/faenas.json',
+        zonas: ['R160', 'LPR'],
+        tipologias: {
+          'SG-01': 'Trabajo en berma sin afectar pistas', 'SG-02': 'Trabajo en mediana con doble segregación', 'SG-03': 'Cierre parcial de pista',
+          'SG-04': 'Cruce de calzada con tunelera', 'SG-05': 'Faena lineal móvil', 'SG-06': 'Trabajo en plaza de peaje', 'SG-07': 'Trabajo nocturno',
+          'SG-08': 'Obra de arte o pasarela', 'SG-09': 'Ingreso y salida de maquinaria',
+        },
+        listas: {
+          instalacion: ['Zona de advertencia instalada según el esquema', 'Transición y canalización con conos o barreras', 'Área de trabajo protegida',
+            'Banderilleros en posición', 'Vehículo de protección o camión de impacto', 'Elementos luminosos (trabajo nocturno)',
+            'Ropa de alta visibilidad de todo el personal', 'Señal de fin de trabajos'],
+          inspeccion: ['Elementos en su lugar y sin daños', 'Canalización ordenada', 'Banderilleros en posición', 'Elementos luminosos funcionando'],
+          retiro: ['Todos los elementos retirados', 'Vía despejada', 'Berma y mediana sin restos de la faena'],
+        },
+        fotosMin: { instalacion: 2, retiro: 2 },
       },
       // The same files as «personal» in the service's proyecto.json.
       personal: { estado: 'Nucleo/Estado/habilitados.json', colaAsistencia: 'Nucleo/Colas/Asistencia' },

@@ -13,6 +13,7 @@ import { getPanelSnapshot } from '@/lib/panelStore';
 import { guardarLatido, leerLatido } from '@/lib/latidos';
 import { estadoEvidencias } from '@/lib/estadoNucleo';
 import { empresaCarpeta, listaHabilitados, listaPara } from '@/lib/personalHabilitado';
+import { faenasPara, faenasPublicadas } from '@/lib/faenas';
 
 /**
  * The Evidencias app's server side, shared by every project. DPR's routes at /api/evidencias/* and each project's at
@@ -37,6 +38,7 @@ const CODIGO: Record<string, string> = {
   'hechos.mjs': JS,
   'personal.mjs': JS,
   'sso.mjs': JS,
+  'senalizacion.mjs': JS,
   'styles.css': 'text/css; charset=utf-8',
   'icon.svg': 'image/svg+xml',
 };
@@ -119,6 +121,7 @@ async function proyectoModulo(project: ConEvidencias): Promise<string> {
     hechos: e.hechos ? { tipos: e.hechos.tipos } : null,
     personal: !!e.personal,
     sso: e.sso ? { tipos: e.sso.tipos, verificaciones: e.sso.verificaciones } : null,
+    senalizacion: e.senalizacion ? { zonas: e.senalizacion.zonas, tipologias: e.senalizacion.tipologias, listas: e.senalizacion.listas, fotosMin: e.senalizacion.fotosMin } : null,
     capturaPorEtapas: c.capturaPorEtapas,
     // Paths are stored relative to the root's label, never as Dropbox names them (see EvidenciasConfig.env.raizId).
     raizPorId: !!e.env.raizId,
@@ -268,6 +271,11 @@ export async function configApp(req: NextRequest, slug: string) {
       asistenciaQueue: `${raiz}/${project.evidencias.personal.colaAsistencia.replace(/^\/+|\/+$/g, '')}`,
       empresa: externo ? persona?.empresa ?? null : null,
     } : {}),
+    // «Faena del día»: field staff, management and external supervisors (only their company's worksites).
+    ...(raiz && project.evidencias.senalizacion && (completo || externo) ? {
+      senalizacionQueue: `${raiz}/${project.evidencias.senalizacion.cola.replace(/^\/+|\/+$/g, '')}`,
+      senalizacionFolder: `${raiz}/${project.evidencias.senalizacion.carpeta.replace(/^\/+|\/+$/g, '')}`,
+    } : {}),
     ...(raiz && puedeHechos(project, acceso) ? {
       hechosQueue: `${raiz}/${project.evidencias.hechos!.cola.replace(/^\/+|\/+$/g, '')}`,
       hechosFolder: `${raiz}/${project.evidencias.hechos!.carpeta.replace(/^\/+|\/+$/g, '')}`,
@@ -344,6 +352,7 @@ const PILOTO_FOTOS = '_PILOTO_CAPTURA';
 const ID_HECHO = /^[A-Za-z0-9-]{8,64}$/;
 const ARCHIVO_HECHO = /^[A-Za-z0-9._-]{1,120}\.(jpe?g|png|webp|heic|heif|pdf)$/i;
 const PILOTO_COLA = '_PILOTO';
+const PLAN_PSS = /^PSS-[A-Za-z0-9-]{2,20}-\d{1,3}$/;
 
 /** The zones a person may send to: an external supervisor its own; staff, every zone of the project. */
 function zonasDeSubida(project: ConEvidencias, acceso: AccesoEvidencias): string[] {
@@ -383,6 +392,27 @@ async function motivoRutaSubida(project: ConEvidencias, acceso: AccesoEvidencias
           ? null : 'La ruta del archivo de prevención no es válida.';
       }
       return partes.length === 1 && ARCHIVO_REGISTRO.test(partes[0]) ? null : 'El nombre del registro no es válido.';
+    }
+  }
+  const senal = project.evidencias.senalizacion;
+  if (raiz && senal) {
+    // Signage: <carpeta>/[_PILOTO/]<AAAA-MM>/<plan>/<foto> and <cola>/[_PILOTO/]<plan>/<registro>.json, for an open plan in
+    // the person's zones; an external account only for its company's plans.
+    for (const [base, archivo] of [[senal.carpeta, true], [senal.cola, false]] as const) {
+      const prefijo = `${raiz}/${base.replace(/^\/+|\/+$/g, '')}/`;
+      if (!minus.startsWith(prefijo.toLowerCase())) continue;
+      if (!(acceso.completo || acceso.externo)) return 'Solo el personal de terreno registra la señalización.';
+      const partes = ruta.slice(prefijo.length).split('/');
+      if ((partes[0] === PILOTO_COLA) !== piloto) return piloto ? 'En modo piloto, la señalización va a _PILOTO.' : 'La carpeta piloto no está activa.';
+      if (piloto) partes.shift();
+      const forma = archivo
+        ? partes.length === 3 && /^\d{4}-\d{2}$/.test(partes[0]) && PLAN_PSS.test(partes[1]) && ARCHIVO_FOTO.test(partes[2])
+        : partes.length === 2 && PLAN_PSS.test(partes[0]) && ARCHIVO_REGISTRO.test(partes[1]);
+      if (!forma) return 'La ruta de la señalización no es válida.';
+      const publicadas = await faenasPublicadas(project);
+      const faena = publicadas ? faenasPara(publicadas, acceso, zonas).faenas.find(f => f.plan === partes[archivo ? 1 : 0]) : undefined;
+      if (!faena || !zonas.includes(faena.zona)) return acceso.externo ? 'Ese plan no es de tu empresa o no está abierto.' : 'Ese plan no está abierto.';
+      return null;
     }
   }
   const personal = project.evidencias.personal;
@@ -495,4 +525,33 @@ export async function personalApp(req: NextRequest, slug: string) {
   const lista = await listaHabilitados(project);
   if (!lista) return NextResponse.json({ lista: null }, { headers: { 'Cache-Control': 'private, no-store' } });
   return NextResponse.json({ lista: listaPara(lista, acceso, zonasDeSubida(project, acceso)) }, { headers: { 'Cache-Control': 'private, no-store' } });
+}
+
+/**
+ * The worksites with a signage plan (Costa Arauco, ES-002 §6), as the office service publishes them: staff see every
+ * one; an external supervisor only its company's in its zones.
+ */
+export async function faenasApp(req: NextRequest, slug: string) {
+  const project = proyectoEvidencias(req, slug);
+  if (!project) return noExiste();
+  if (!project.evidencias.senalizacion) return noExiste();
+  const acceso = await accesoEvidencias(req, project);
+  if (!acceso || !(acceso.completo || acceso.externo)) return sinAcceso();
+  const datos = await faenasPublicadas(project);
+  return NextResponse.json({ faenas: datos ? faenasPara(datos, acceso, zonasDeSubida(project, acceso)) : null }, { headers: { 'Cache-Control': 'private, no-store' } });
+}
+
+/** A location of the project's catalogue (the one the app is offered) and its zone, or null. For the Intranet. */
+export async function ubicacionDelCatalogo(project: Project, codigo: string): Promise<{ codigo: string; zona: string } | null> {
+  if (!project.evidencias) return null;
+  const { catalogo } = await datosCaptura(project as ConEvidencias);
+  const u = (catalogo ?? []).find(x => x.code === codigo);
+  return u ? { codigo: u.code, zona: u.commune } : null;
+}
+
+/** The catalogue's locations in the given zones, for the Intranet's forms. */
+export async function ubicacionesDelCatalogo(project: Project, zonas: string[]): Promise<{ codigo: string; zona: string; nombre: string }[]> {
+  if (!project.evidencias) return [];
+  const { catalogo } = await datosCaptura(project as ConEvidencias);
+  return (catalogo ?? []).filter(u => zonas.includes(u.commune)).map(u => ({ codigo: u.code, zona: u.commune, nombre: (u as { address?: string }).address || (u as { type?: string }).type || '' }));
 }

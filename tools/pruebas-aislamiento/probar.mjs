@@ -188,6 +188,26 @@ async function http() {
   ver('una medida válida va a la cola (aquí sin Dropbox: 503)', (await pedir(U.gcar, prev, { metodo: 'POST', cuerpo: { accion: 'sso_medida', evento: 'sso-inc-0001', descripcion: 'Amarrar', responsable: 'Supervisor', plazo: '2027-04-10' } })).status === 503);
   ver('el externo no envía medidas', (await pedir(U.externo, prev, { metodo: 'POST', cuerpo: { accion: 'sso_cerrar', evento: 'x' } })).status === 403);
 
+  console.log('Señalización y segregación (E5)');
+  const cfgSen = (await pedir(U.tcar, '/api/evidencias/p/costa-arauco/config')).json ?? {};
+  ver('terreno y el externo reciben la cola de señalización', cfgSen.senalizacionQueue === `${RAIZ_CAR}/Nucleo/Colas/Senalizacion` && cfgPx.senalizacionQueue === cfgSen.senalizacionQueue && cfgPx.senalizacionFolder === `${RAIZ_CAR}/Nucleo/Senalizacion`, JSON.stringify(cfgPx));
+  const fae = '/api/evidencias/p/costa-arauco/faenas';
+  ver('las faenas: terreno y el externo sí; sin sesión, no', (await pedir(U.tcar, fae)).status === 200 && (await pedir(U.externo, fae)).status === 200 && (await pedir(null, fae)).status === 401);
+  const regPss = `${RAIZ_CAR}/Nucleo/Colas/Senalizacion/_PILOTO/PSS-R160-17-1/0123abcd-0000-4000-8000-00000000000b.json`;
+  ver('sin el plan publicado y abierto, el servidor no deja subir a la señalización', (await subida(U.tcar, regPss)).status === 403 && (await subida(U.externo, regPss)).status === 403);
+  ver('una ruta de señalización fuera de forma, no', (await subida(U.tcar, `${RAIZ_CAR}/Nucleo/Senalizacion/_PILOTO/2027-04/x.jpg`)).status === 403);
+  const sen = '/api/intranet/proyectos/costa-arauco/senalizacion';
+  const gs = await pedir(U.gcar, sen);
+  ver('gestión abre «Señalización», con las ubicaciones de los frentes con plan', gs.status === 200 && gs.json.ubicaciones.some(u => u.codigo === 'R160-17') && !gs.json.ubicaciones.some(u => u.zona === 'CPD'), JSON.stringify(gs.json?.ubicaciones?.slice(0, 3)));
+  ver('terreno CAR y el externo no', (await pedir(U.tcar, sen)).status === 403 && (await pedir(U.externo, sen)).status === 403);
+  ver('sin sesión, no; DPR no tiene «Señalización»', (await pedir(null, sen)).status === 401 && (await pedir(U.gdpr, '/api/intranet/proyectos/dpr-antofagasta/senalizacion')).status === 404);
+  const PSS = { accion: 'pss_plan', ubicacion: 'R160-17', tipologias: ['SG-01'], elementos: '20 conos', banderilleros: 1, empresa: 'Dictek', responsable: 'Supervisor', ventana: { desde: '2027-04-01', hasta: '2027-04-30', horario: '09:00 a 17:00' } };
+  ver('un plan en CPD (bajo techo) no', (await pedir(U.gcar, sen, { metodo: 'POST', cuerpo: { ...PSS, ubicacion: 'CPD-CHI' } })).status === 400);
+  ver('una ubicación fuera del catálogo, no', (await pedir(U.gcar, sen, { metodo: 'POST', cuerpo: { ...PSS, ubicacion: 'R160-99' } })).status === 400);
+  ver('un plan válido va a la cola (aquí sin Dropbox: 503)', (await pedir(U.gcar, sen, { metodo: 'POST', cuerpo: PSS })).status === 503);
+  ver('una ATR que vence antes de empezar, no', (await pedir(U.gcar, sen, { metodo: 'POST', cuerpo: { accion: 'pss_atr', plan: 'PSS-R160-17-1', version: 1, numero: 'A', desde: '2027-04-10', hasta: '2027-04-01' } })).status === 400);
+  ver('una acción de prevención no entra por «Señalización»', (await pedir(U.gcar, sen, { metodo: 'POST', cuerpo: { accion: 'sso_cerrar', evento: 'x' } })).status === 400);
+
   console.log('Raíz por identificador (CAR)');
   const cfgT = (await pedir(U.tcar, '/api/evidencias/p/costa-arauco/config')).json ?? {};
   ver('la raíz es la etiqueta /CAR', cfgT.root === RAIZ_CAR, cfgT.root);
@@ -358,6 +378,8 @@ async function navegador() {
     await page.waitForTimeout(2500);
   };
   await abrir(U.tcar, '/api/evidencias/p/costa-arauco/app');
+  // R160 lleva plan de señalización (E5): una faena habilitada para R160-17.
+  await page.evaluate(f => localStorage.setItem('visionaria-faenas-v1-costa-arauco', JSON.stringify(f)), faenasPrueba(true));
   await page.selectOption('#point', 'R160-17');
   await page.selectOption('#activity', 'Malla de puesta a tierra');
   await page.selectOption('#executor', 'Dictek');
@@ -414,6 +436,8 @@ async function hojaTomas() {
   await ctx.addCookies([{ name: 'visionaria_intranet_session', value: cookie(U.tcar), domain: 'localhost', path: '/' }]);
   await page.goto(BASE + '/api/evidencias/p/costa-arauco/app', { waitUntil: 'networkidle' });
   await page.waitForTimeout(1500);
+  // R160 lleva plan de señalización (E5): una faena habilitada para R160-17, donde se guarda.
+  await page.evaluate(f => localStorage.setItem('visionaria-faenas-v1-costa-arauco', JSON.stringify(f)), faenasPrueba(true));
   const fotos = () => page.$$eval('#proto-slots .proto-slot strong', s => s.map(x => x.textContent));
   const etapa = async (punto, nombre, zona = 'R160') => { await page.selectOption('#commune', zona); await page.selectOption('#point', punto); await page.selectOption('#activity', nombre); };
   await etapa('R160-17', 'Poste de 14 m');
@@ -465,6 +489,108 @@ async function hojaTomas() {
   await page.selectOption('#executor', 'Dictek');
   await agregar('E02-2', 2);
   ver('«Una por lector» admite varias capturas', (await page.$$('[data-proto-remove^="E02-2|"]')).length === 2);
+  await browser.close();
+}
+
+// A published worksite for R160-17, with its ATR in force today (installed or not).
+function faenasPrueba(instalada) {
+  const hoy = new Intl.DateTimeFormat('en-CA', { timeZone: 'America/Santiago' }).format(new Date());
+  const fin = new Intl.DateTimeFormat('en-CA', { timeZone: 'America/Santiago' }).format(new Date(Date.now() + 10 * 86400000));
+  const faena = (plan, ubicacion, zona, tipologias) => ({ plan, version: 1, ubicacion, zona, empresa: 'Visionaria', tipologias,
+    km: '20+100', sentido: 'Norte', pista: 'Berma', ventana: { desde: hoy, hasta: fin, horario: '09:00 a 17:00' }, responsable: 'Supervisor', elementos: '20 conos',
+    banderilleros: 1, vehiculo_proteccion: true, atr: { numero: 'ATR-COAR-15', desde: hoy, hasta: fin }, estado: instalada ? 'Habilitada' : 'Por instalar', instalada, habilitada: instalada });
+  return { hoy, zonas: ['R160', 'LPR'], faenas: [faena('PSS-R160-17-1', 'R160-17', 'R160', ['SG-01']), faena('PSS-LPR-CHI-1', 'LPR-CHI', 'LPR', ['SG-06'])] };
+}
+
+// Signage in the app: the parte diario of a location in R160 is locked until there is a plan with its ATR and the
+// installation is registered with its checklist and photos; CPD (indoors) is never locked.
+async function pantallaFaena() {
+  console.log('Pantalla «Faena del día» y bloqueo del parte diario (E5)');
+  const ejecutable = process.env.CHROMIUM_PATH ?? (existsSync('/opt/pw-browsers/chromium') ? '/opt/pw-browsers/chromium' : undefined);
+  const browser = await chromium.launch(ejecutable ? { executablePath: ejecutable } : {});
+  const ctx = await browser.newContext({ serviceWorkers: 'block' });
+  const page = await ctx.newPage();
+  const errores = [];
+  page.on('pageerror', e => errores.push(e.message));
+  page.on('dialog', d => d.accept());
+  await ctx.addCookies([{ name: 'visionaria_intranet_session', value: cookie(U.tcar), domain: 'localhost', path: '/' }]);
+  await page.goto(BASE + '/api/evidencias/p/costa-arauco/app', { waitUntil: 'networkidle' });
+  await page.waitForTimeout(1500);
+  const punto = async p => { await page.selectOption('#point', 'R160-16'); await page.selectOption('#point', p); await page.selectOption('#activity', 'Malla de puesta a tierra'); await page.waitForTimeout(200); };
+  await punto('R160-17');
+  ver('sin los planes descargados, el parte diario de R160 queda bloqueado', await page.isVisible('#faena-aviso') && (await page.textContent('#faena-aviso')).includes('Faena del día') && await page.isDisabled('#save-capture'));
+  await page.evaluate(f => localStorage.setItem('visionaria-faenas-v1-costa-arauco', JSON.stringify(f)), faenasPrueba(false));
+  await punto('R160-17');
+  ver('con plan y ATR pero sin instalación, sigue bloqueado y dice por qué', (await page.textContent('#faena-aviso')).includes('instalación') && await page.isDisabled('#save-capture'));
+  await punto('R160-18');
+  ver('una ubicación de R160 sin plan, bloqueada', (await page.textContent('#faena-aviso')).includes('no tiene un plan'));
+  await page.click('nav [data-view="senalizacion"]');
+  await page.waitForTimeout(500);
+  ver('«Faena del día» muestra el plan con su ATR', (await page.textContent('#pss-faenas')).includes('PSS-R160-17-1') && (await page.textContent('#pss-faenas')).includes('ATR-COAR-15'));
+  await page.click('[data-plan="PSS-R160-17-1"][data-registrar="instalacion"]');
+  await page.setInputFiles('#pss-galeria-input', [PNG]);
+  await page.waitForTimeout(500);
+  await page.click('#pss-guardar');
+  await page.waitForTimeout(300);
+  ver('la instalación pide las fotos mínimas', ((await page.textContent('#pss-error')) ?? '').includes('al menos 2'));
+  await page.setInputFiles('#pss-galeria-input', [PNG]);
+  await page.waitForTimeout(500);
+  await page.click('#pss-guardar');
+  await page.waitForTimeout(2000);
+  ver('la instalación queda en el teléfono, pendiente (sin Dropbox aquí)', (await page.textContent('#pss-mios')).includes('Instalación · PSS-R160-17-1') && (await page.textContent('#pss-mios')).includes('Pendiente de envío'));
+  ver('y la faena queda habilitada en el teléfono', (await page.textContent('#pss-faenas')).includes('Habilitada'));
+  await page.click('nav [data-view="capture"]');
+  await punto('R160-17');
+  ver('con la instalación registrada, el parte diario de R160-17 se desbloquea', !(await page.isVisible('#faena-aviso')));
+  await page.selectOption('#commune', 'CPD');
+  await page.selectOption('#point', 'CPD-CHI');
+  await page.waitForTimeout(200);
+  ver('CPD (bajo techo) no lleva plan: nunca se bloquea', !(await page.isVisible('#faena-aviso')));
+  ver('sin errores de JavaScript', errores.length === 0, errores.join(' | '));
+  await browser.close();
+}
+
+// The «Señalización» page with a sample plan: authorization form and no closing while the signage is installed.
+async function paginaSenalizacion() {
+  console.log('Página «Señalización» (E5)');
+  const ejecutable = process.env.CHROMIUM_PATH ?? (existsSync('/opt/pw-browsers/chromium') ? '/opt/pw-browsers/chromium' : undefined);
+  const browser = await chromium.launch(ejecutable ? { executablePath: ejecutable } : {});
+  const ctx = await browser.newContext();
+  const enviadas = [];
+  const plan = { plan: 'PSS-R160-17-1', version: 2, ubicacion: 'R160-17', zona: 'R160',
+    datos: { tipologias: ['SG-01', 'SG-07'], km: '20+100', sentido: 'Norte', pista: 'Berma', elementos: '20 conos', banderilleros: 1, vehiculo_proteccion: true,
+      ventana: { desde: '2027-04-01', hasta: '2027-04-30', horario: '21:00 a 05:00' }, empresa: 'Dictek', responsable: 'Supervisor', evaluacion: null, procedimiento: null, croquis: null, motivo: 'Trabajo nocturno' },
+    versiones: [{ version: 1, por: U.gcar, registrado_en: '2027-04-01T12:00:00Z', motivo: null }, { version: 2, por: U.gcar, registrado_en: '2027-04-03T12:00:00Z', motivo: 'Trabajo nocturno' }],
+    atr: [{ id: 'ATR-1', version: 2, numero: 'ATR-COAR-16', desde: '2027-04-03', hasta: '2027-04-20', folio: null, anulada: null }],
+    atr_vigente: { id: 'ATR-1', version: 2, numero: 'ATR-COAR-16', desde: '2027-04-03', hasta: '2027-04-20', folio: null, anulada: null },
+    estado: 'Habilitada', instalada: true, habilitada: true, cerrado: false, cierre: null,
+    registros: [{ id: 'r1', clase: 'inspeccion', version_plan: 2, momento: '2027-04-05T14:00:00Z', completa: true, registrado_por: U.tcar, items: [{ item: 'Conos', estado: 'no_cumple', observacion: 'Dos caídos' }], observacion: null, gps: true, archivos: [] }],
+    observaciones: [{ registro: 'r1', clase: 'inspeccion', momento: '2027-04-05T14:00:00Z', texto: 'No cumple: Conos (Dos caídos)' }] };
+  await ctx.route('**/api/intranet/proyectos/costa-arauco/senalizacion', async route => {
+    if (route.request().method() === 'POST') { enviadas.push(JSON.parse(route.request().postData())); return route.fulfill({ json: { ok: true, id: 'x' } }); }
+    return route.fulfill({ json: { proyecto: 'Costa Arauco', generado: '2027-04-05T15:00:00Z', solicitudes: [], ubicaciones: [{ codigo: 'R160-17', zona: 'R160', nombre: 'Coronel' }],
+      tipologias: { 'SG-01': 'Trabajo en berma sin afectar pistas', 'SG-07': 'Trabajo nocturno' },
+      senalizacion: { hoy: '2027-04-05', zonas: ['R160', 'LPR'], tipologias: {}, planes: [plan], activos: 1, habilitadas: 1, con_observaciones: 1, atr_por_vencer: [], partes_sin_faena: [{ fecha: '2027-04-04', ubicacion: 'R160-18' }] } } });
+  });
+  const page = await ctx.newPage();
+  const errores = [];
+  page.on('pageerror', e => errores.push(e.message));
+  await ctx.addCookies([{ name: 'visionaria_intranet_session', value: cookie(U.gcar), domain: 'localhost', path: '/' }]);
+  await page.goto(BASE + '/es/intranet/proyectos/costa-arauco/senalizacion', { waitUntil: 'networkidle' });
+  await page.waitForTimeout(1000);
+  const texto = await page.textContent('body');
+  ver('muestra el plan, su versión, la ATR vigente y la observación', texto.includes('PSS-R160-17-1') && texto.includes('versión 2') && texto.includes('ATR-COAR-16') && texto.includes('Dos caídos'));
+  ver('avisa el parte diario sin faena habilitada', texto.includes('R160-18 el 04-04-2027'));
+  ver('con la señalización instalada no ofrece cerrar sin retiro', !texto.includes('Cerrar el plan') && texto.includes('se cierra con el retiro'));
+  await page.fill('input[placeholder="CAR-CL-0000"]', '');
+  const f = page.locator('form:has-text("Registrar la ATR de la versión 2")');
+  await f.locator('input').nth(0).fill('ATR-COAR-17');
+  await f.locator('input[type="date"]').nth(0).fill('2027-04-21');
+  await f.locator('input[type="date"]').nth(1).fill('2027-04-30');
+  await f.locator('button[type="submit"]').click();
+  await page.waitForTimeout(400);
+  ver('registrar la ATR envía la solicitud de la versión vigente', JSON.stringify(enviadas[0]) === JSON.stringify({ accion: 'pss_atr', plan: 'PSS-R160-17-1', version: 2, numero: 'ATR-COAR-17', desde: '2027-04-21', hasta: '2027-04-30', folio: '' }), JSON.stringify(enviadas[0]));
+  ver('sin errores de JavaScript', errores.length === 0, errores.join(' | '));
   await browser.close();
 }
 
@@ -716,7 +842,7 @@ async function conSitio(entorno, pruebas) {
   }
 }
 try {
-  await conSitio(env, async () => { await http(); await navegador(); await hojaTomas(); await pantallaPersonal(); await pantallaPrevencion(); await paginaPrevencion(); await paginaComunicaciones(); });
+  await conSitio(env, async () => { await http(); await navegador(); await hojaTomas(); await pantallaPersonal(); await pantallaPrevencion(); await paginaPrevencion(); await pantallaFaena(); await paginaSenalizacion(); await paginaComunicaciones(); });
   const sinIdEnv = { ...env };
   delete sinIdEnv.PROYECTO_CAR_DROPBOX_ID;
   await conSitio(sinIdEnv, sinId);

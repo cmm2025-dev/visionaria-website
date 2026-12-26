@@ -628,7 +628,8 @@ def validar_solicitud(s, clave=None):
         return 'El servicio no tiene la clave para verificar solicitudes (PARTE_PANEL_TOKEN).'
     if not isinstance(s.get('firma'), str) or not hmac.compare_digest(s['firma'], firma(s, k)):
         return 'La firma de la solicitud no es válida.'
-    if s.get('accion') not in ('registrar', 'estado', 'nota', 'expediente', 'sso_medida', 'sso_verificar', 'sso_investigacion', 'sso_cerrar'):
+    if s.get('accion') not in ('registrar', 'estado', 'nota', 'expediente', 'sso_medida', 'sso_verificar', 'sso_investigacion', 'sso_cerrar',
+                               'pss_plan', 'pss_atr', 'pss_anular_atr', 'pss_cerrar'):
         return 'Acción desconocida.'
     if not isinstance(s.get('id'), str) or not re.fullmatch(r'[A-Za-z0-9-]{8,64}', s['id']):
         return 'Falta el identificador de la solicitud.'
@@ -642,6 +643,9 @@ def aplicar(conn, s, cfg=None, dbx=None):
     if s['accion'].startswith('sso_'):
         from . import sso
         return sso.aplicar(conn, s)
+    if s['accion'].startswith('pss_'):
+        from . import senalizacion
+        return senalizacion.aplicar(conn, s)
     if s['accion'] == 'expediente':
         from . import expediente
         criterio = s.get('criterio') if isinstance(s.get('criterio'), dict) else {}

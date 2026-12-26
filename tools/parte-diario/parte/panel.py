@@ -73,6 +73,16 @@ def resumen(conn):
         x = None
     if x is not None:
         out['sso'] = x
+    # Señalización y segregación (E5): planes con su ATR, instalación y observaciones.
+    from . import senalizacion
+    try:
+        g = senalizacion.resumen(conn)
+    except Exception:
+        conn.rollback()
+        log.exception('No se pudo armar el resumen de señalización; el resto se envía igual.')
+        g = None
+    if g is not None:
+        out['senalizacion'] = g
     return out
 
 

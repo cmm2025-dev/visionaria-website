@@ -29,6 +29,10 @@
     "sso": [
       "cmejias@visionaria.cl",
       "iandaur@visionaria.cl"
+    ],
+    "senalizacion": [
+      "cmejias@visionaria.cl",
+      "iandaur@visionaria.cl"
     ]
   },
   "feriados": [
@@ -201,5 +205,20 @@
   },
   "sso": {
     "cola": "/CAR/Nucleo/Colas/SSO"
+  },
+  "senalizacion": {
+    "cola": "/CAR/Nucleo/Colas/Senalizacion",
+    "zonas": [
+      "R160",
+      "LPR"
+    ],
+    "avisar_dias": [
+      3,
+      1
+    ],
+    "fotos_min": {
+      "instalacion": 2,
+      "retiro": 2
+    }
   }
 }
