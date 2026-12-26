@@ -92,7 +92,7 @@ zonas (`Nucleo`, `Entrada`, `Salida`) dentro de la carpeta de la app y ninguna c
 
 ---
 
-## E2 · Comunicaciones, plazos, hechos e instrucciones 🔄
+## E2 · Comunicaciones, plazos, hechos e instrucciones ✅
 
 Base: ES-002 §3 y ES-001 §7. Es la entrega más grande; se divide así:
 
